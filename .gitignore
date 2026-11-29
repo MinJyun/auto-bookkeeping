@@ -1,0 +1,10 @@
+.env
+samples/
+credentials.json
+token.json
+.venv/
+__pycache__/
+service_account.json
+logs/
+CLAUDE.local.md
+.pytest_cache/

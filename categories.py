@@ -1,0 +1,51 @@
+"""把信用卡交易分到記帳城市沿用的類別(食物、交通、旅遊、3C…)。
+
+規則依序比對,依據是使用者過去在記帳城市的記法:
+1. 訂閱服務 → 3C(常是國外刷卡,但不是出國花的)
+2. 國外交易 → 旅遊(出國期間的吃住行都記旅遊)
+3. 商店名稱關鍵字
+4. 國泰通知信自帶的消費類別
+都對不上 → 未分類
+"""
+import unicodedata
+
+UNCLASSIFIED = "未分類"
+
+SUBSCRIPTIONS = ["ANTHROPIC", "SPOTIFY", "APPLE.COM"]
+
+KEYWORDS = [  # 依序比對,先到先得:「美食商店街大全聯」要先比到全聯,「三明治－台中高鐵店」要先比到三明治
+    ("全聯", "消費"), ("COUPANG", "消費"),
+    ("麥當勞", "食物"), ("肯德基", "食物"), ("三明治", "食物"), ("鍋", "食物"), ("餐", "食物"),
+    ("丼", "食物"), ("咖啡", "食物"), ("美食", "食物"), ("新光三越", "食物"),
+    ("早安美芝城", "食物"), ("料理", "食物"), ("麵", "食物"), ("咖哩", "食物"), ("SUKIYA", "食物"),
+    ("POK", "食物"),  # Pok Pok,OCR 常把中間空白讀成問號
+    ("統一超商", "食物"), ("7-ELEVEN", "食物"), ("全家", "食物"), ("萊爾富", "食物"), ("OK超商", "食物"),  # 便利商店先當食物
+    ("WORLDGYM", "運動"), ("WORLD GYM", "運動"),
+    ("麻古", "飲品"), ("可不可", "飲品"), ("鐵鹿", "飲品"), ("茶", "飲品"),  # 「茶」放在食物之後
+    ("鐵路", "交通"), ("高鐵", "交通"), ("捷運", "交通"), ("聯通", "交通"), ("普客", "交通"),
+    ("停車", "交通"), ("加油", "交通"), ("福懋", "交通"), ("UBER", "交通"),
+    ("博客來", "學習"),
+    ("客路", "旅遊"), ("航空", "旅遊"),
+    ("保費", "保費"),
+]
+
+CATHAY = {
+    "餐飲": "食物", "交通∕運輸": "交通", "加油站": "交通", "超市∕量販": "消費",
+    "家電∕３Ｃ通訊": "3C", "旅遊": "旅遊", "保險": "保費",
+}
+
+
+def normalize(text):
+    return unicodedata.normalize("NFKC", text).upper()  # 全形轉半形,例如「ＫＦＣ」→「KFC」
+
+
+def classify(merchant, foreign=False, bank_category=""):
+    name = normalize(merchant)
+    if any(s in name for s in SUBSCRIPTIONS):
+        return "3C"
+    if foreign:
+        return "旅遊"
+    for keyword, category in KEYWORDS:
+        if normalize(keyword) in name:
+            return category
+    return CATHAY.get(bank_category, UNCLASSIFIED)
