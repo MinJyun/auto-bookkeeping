@@ -69,7 +69,7 @@ def cathay_bill_all(text):
     lines, _, _ = cathay_bill.parse(text)
     head = re.search(r"信用卡帳單\s*(\d+)年(\d+)月", text)
     year, month = int(head.group(1)) + 1911, int(head.group(2))
-    payments = [{"date": cathay_bill.to_iso(m.group(1), year, month), "amount": -amount(m.group(2))}
+    payments = [{"date": cathay_bill.to_iso(m.group(1), year, month), "amount": amount(m.group(2))}
                 for m in map(CATHAY_PAYMENT.match, text.splitlines()) if m]
     total = amount(re.search(r"本期應繳總額\s+(-?[\d,]+)", text).group(1))
     return total, lines + payments

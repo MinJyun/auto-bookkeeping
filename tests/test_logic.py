@@ -40,3 +40,13 @@ def test_card_debt_identity():
                   {"date": "2026-11-10", "amount": 800}]
     assert this_due + sum(t["amount"] for t in next_lines) == next_due
     assert networth.card_debt(this_due, next_lines, "2026-10-31") == 1500
+
+
+def test_cathay_payment_is_negative():
+    """帳單上的繳款本來就帶負號,要維持負數,驗算式才會成立。"""
+    text = ("國泰世華銀行 信用卡帳單 115年11月\n本期應繳總額        300\n正卡本期消費        300\n"
+            "11/05  11/06  測試餐廳                         300  1234  TW\n"
+            " 11/16     11/16   本行自動扣繳                 -1,000\n")
+    due, lines = networth.cathay_bill_all(text)
+    assert [t["amount"] for t in lines] == [300, -1000]
+    assert 1000 + sum(t["amount"] for t in lines) == due
