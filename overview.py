@@ -32,6 +32,11 @@ def iso(v):
     return datetime.date.fromisoformat(str(v).strip().replace("/", "-")).isoformat()
 
 
+def optional(v):
+    """空格回 None(不是 0),其餘同 number。"""
+    return None if v == "" else number(v)
+
+
 def filled(row, n):
     return row + [""] * (n - len(row))
 
@@ -101,6 +106,49 @@ def net_worth(session, errors):
     return sorted(out, key=lambda x: x["date"])
 
 
+DAILY = {"market_value": "持股市值", "cash": "現金", "unsettled": "未交割淨額", "total": "帳戶總值",
+         "unrealized": "未實現損益", "net_deposit": "累計淨注資", "real_pnl": "真實累計損益"}
+HOLDING = {"stock": "股名", "shares": "股數", "avg_cost": "平均成本", "price": "市價", "market_value": "市值",
+           "unrealized": "未實現損益", "unrealized_pct": "未實現損益率"}
+
+
+def table(session, tab, errors):
+    """讀淨值表某分頁,回傳 (欄名→索引, 資料列);讀不到回 None 並記進 errors。"""
+    rows = get(session, networth.API, f"'{tab}'!A1:Z", errors, f"淨值表「{tab}」分頁")
+    if not rows:
+        return None
+    return {name: i for i, name in enumerate(rows[0]) if name}, [filled(r, len(rows[0])) for r in rows[1:]]
+
+
+def stocks_daily(session, year, errors):
+    out = []
+    for account in ["元富", "玉山"]:
+        t = table(session, f"每日總覽-{account} {year}", errors)
+        if t is None:
+            continue
+        col, rows = t
+        for r in rows:
+            values = {k: optional(r[col[name]]) for k, name in DAILY.items()}
+            if r[0] == "" or all(v is None for v in values.values()):
+                continue  # 整列空白
+            out.append({"date": iso(r[0]), "account": account, **values})
+    return sorted(out, key=lambda x: x["date"])
+
+
+def holdings_latest(session, year, errors):
+    t = table(session, f"每日持股 {year}", errors)
+    if t is None:
+        return []
+    col, rows = t
+    rows = [r for r in rows if r[0] != "" and r[col["股名"]] != ""]
+    if not rows:
+        return []
+    latest = max(iso(r[0]) for r in rows)
+    return [{"date": latest, "account": r[col["帳戶"]],
+             **{k: r[col[name]] if k == "stock" else optional(r[col[name]]) for k, name in HOLDING.items()}}
+            for r in rows if iso(r[0]) == latest]
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
@@ -109,7 +157,8 @@ if __name__ == "__main__":
     session = main.sheets()
     errors = []
     snapshot = {"generated_at": now.isoformat(timespec="seconds"), **bookkeeping(session, now.year, errors),
-                "networth": net_worth(session, errors), "errors": errors}
+                "networth": net_worth(session, errors), "stocks_daily": stocks_daily(session, now.year, errors),
+                "holdings_latest": holdings_latest(session, now.year, errors), "errors": errors}
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(snapshot, f, ensure_ascii=False, indent=2)
     for e in errors:

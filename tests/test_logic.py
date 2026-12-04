@@ -60,3 +60,38 @@ def test_overview_number_and_date():
     assert overview.number(12.5) == 12.5
     assert overview.iso(44891) == "2022-11-26"  # Sheet 日期序號
     assert overview.iso("2022/11/26") == "2022-11-26"
+
+
+class FakeSession:
+    """假的 Sheets API:tabs 是 {分頁名: 列},不存在的分頁回 400。"""
+    def __init__(self, tabs):
+        self.tabs = tabs
+
+    def get(self, url, params=None):
+        tab = url.split("/values/")[1].split("!")[0].strip("'")
+        ok = tab in self.tabs
+        body = {"values": self.tabs[tab]} if ok else {"error": {"message": "Unable to parse range"}}
+        return type("Resp", (), {"ok": ok, "status_code": 200 if ok else 400, "json": lambda self: body})()
+
+
+def test_overview_stocks_daily():
+    header = ["日期", "持股市值", "現金", "未交割淨額", "帳戶總值", "未實現損益", "入金出金", "累計淨注資", "真實累計損益"]
+    session = FakeSession({"每日總覽-元富 2026": [header, [46216, 100, 20, "", 120, -5, "", 0, 3],
+                                                   [46214, 90, 10, 0, 100, 1, "", 0, 0],
+                                                   [46217, "", "", "", "", "", "", "", ""], []]})
+    errors = []
+    out = overview.stocks_daily(session, 2026, errors)
+    assert [r["date"] for r in out] == ["2026-07-11", "2026-07-13"]  # 舊到新、跳過空白列
+    assert out[1] == {"date": "2026-07-13", "account": "元富", "market_value": 100, "cash": 20, "unsettled": None,
+                      "total": 120, "unrealized": -5, "net_deposit": 0, "real_pnl": 3}
+    assert len(errors) == 1 and "每日總覽-玉山 2026" in errors[0]  # 分頁不存在不中斷
+
+
+def test_overview_holdings_latest():
+    header = ["日期", "帳戶", "股名", "股數", "平均成本", "市價", "市值", "未實現損益", "未實現損益率"]
+    session = FakeSession({"每日持股 2026": [header, [46214, "元富", "1111 測試", 10, 100.5, 99, 990, -15, -0.0149],
+                                             [46216, "元富", "1111 測試", 10, 100.5, 101, 1010, 5, 0.005],
+                                             [46216, "玉山", "2222 假股", 5, 50, 50, 250, 0, 0]]})
+    out = overview.holdings_latest(session, 2026, [])
+    assert [(r["date"], r["account"]) for r in out] == [("2026-07-13", "元富"), ("2026-07-13", "玉山")]
+    assert out[0]["stock"] == "1111 測試" and out[0]["unrealized_pct"] == 0.005
