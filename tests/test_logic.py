@@ -2,6 +2,7 @@
 import categories
 import main
 import networth
+import overview
 
 
 def test_classify():
@@ -50,3 +51,12 @@ def test_cathay_payment_is_negative():
     due, lines = networth.cathay_bill_all(text)
     assert [t["amount"] for t in lines] == [300, -1000]
     assert 1000 + sum(t["amount"] for t in lines) == due
+
+
+def test_overview_number_and_date():
+    assert overview.number("NT$1,234") == 1234
+    assert overview.number("-NT$483") == -483
+    assert overview.number("") == 0
+    assert overview.number(12.5) == 12.5
+    assert overview.iso(44891) == "2022-11-26"  # Sheet 日期序號
+    assert overview.iso("2022/11/26") == "2022-11-26"

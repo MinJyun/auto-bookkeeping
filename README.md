@@ -30,6 +30,7 @@ Gmail (IMAP, 唯讀)
         ▼
   main.py             彙整、去重、國泰通知信與帳單對帳,寫入記帳表
   networth.py         月底帳戶餘額與信用卡可用額度,寫入淨值表
+  overview.py         讀記帳表、淨值表,輸出總覽 JSON(只讀)
   run_daily.sh        依序跑 main.py、networth.py(launchd 每日觸發)
   gmail.py            IMAP 連線與搜尋
 ```
@@ -59,6 +60,7 @@ DEPS="--with google-auth --with requests --with pyobjc-framework-Vision --with p
 uv run --no-project $DEPS python main.py 2026-10-01 --dry-run   # 從指定日期回補,先看結果
 uv run --no-project $DEPS python main.py                        # 預設讀最近 40 天
 uv run --no-project $DEPS python networth.py 2026-11 --dry-run  # 填某個月的淨值表
+uv run --no-project $DEPS python overview.py --out snapshot.json  # 輸出總覽 JSON
 ```
 
 每日排程:用 launchd 定時執行 `run_daily.sh`。
