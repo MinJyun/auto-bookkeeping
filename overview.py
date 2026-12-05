@@ -1,0 +1,165 @@
+"""總覽快照:讀記帳表、淨值表,輸出 JSON 給總覽頁面用。只讀不寫。
+
+用法:python overview.py --out snapshot.json
+"""
+import argparse
+import datetime
+import json
+import re
+from zoneinfo import ZoneInfo
+
+import main
+import networth
+
+RECENT = 20
+
+
+def number(v):
+    """Sheet 的值轉數字:UNFORMATTED 已是數字;字串去掉 NT$、逗號(「-NT$483」→ -483);空的當 0。"""
+    if isinstance(v, (int, float)):
+        return v
+    s = re.sub(r"[NT$,\s]", "", str(v))
+    if not s:
+        return 0
+    n = float(s)
+    return int(n) if n.is_integer() else n
+
+
+def iso(v):
+    """日期轉 YYYY-MM-DD:序號(UNFORMATTED)或「2022/11/26」這類字串。"""
+    if isinstance(v, (int, float)):
+        return main.serial_to_iso(v)
+    return datetime.date.fromisoformat(str(v).strip().replace("/", "-")).isoformat()
+
+
+def optional(v):
+    """空格回 None(不是 0),其餘同 number。"""
+    return None if v == "" else number(v)
+
+
+def filled(row, n):
+    return row + [""] * (n - len(row))
+
+
+def get(session, api, rng, errors, what):
+    resp = session.get(f"{api}/values/{rng}", params={"valueRenderOption": "UNFORMATTED_VALUE"})
+    if not resp.ok:
+        errors.append(f"{what}讀不到({resp.status_code}):{resp.json().get('error', {}).get('message', '')}")
+        return None
+    return resp.json().get("values", [])
+
+
+def bookkeeping(session, year, errors):
+    out = {"yearly": [], "monthly": [], "categories": [], "recent": []}
+    rows = get(session, main.API, "統計!A5:I", errors, "記帳表「統計」分頁")
+    if rows is not None:
+        for r in map(lambda r: filled(r, 9), rows):
+            if str(r[0]).strip().isdigit() and any(x != "" for x in r[1:4]):  # 年度總覽:只留有數字的年份
+                out["yearly"].append({"year": int(number(r[0])), "income": number(r[1]),
+                                      "expense": number(r[2]), "balance": number(r[3])})
+            if str(r[5]).strip().isdigit() and 1 <= int(r[5]) <= 12:
+                out["monthly"].append({"month": int(r[5]), "income": number(r[6]),
+                                       "expense": number(r[7]), "balance": number(r[8])})
+    rows = get(session, main.API, "統計!A21:B", errors, "記帳表「統計」支出類別")
+    if rows is not None:
+        for r in rows:
+            if not r or r[0] == "":
+                break  # 類別表到空列為止
+            out["categories"].append({"category": r[0], "amount": number(filled(r, 2)[1])})
+        out["categories"].sort(key=lambda c: c["amount"], reverse=True)
+    rows = get(session, main.API, f"{year}!A2:F", errors, f"記帳表「{year}」分頁")
+    if rows is not None:
+        rows = [filled(r, 6) for r in rows if r and r[0] != ""]
+        rows.sort(key=lambda r: iso(r[0]))
+        out["recent"] = [{"date": iso(r[0]), "amount": number(r[1]), "category": r[3],
+                          "note": str(r[5] or r[2])}  # 備註空的就用商店
+                         for r in reversed(rows[-RECENT:])]
+    return out
+
+
+def net_worth(session, errors):
+    rows = get(session, networth.API, f"{networth.TAB}!A1:AL", errors, "淨值表")
+    if rows is None:
+        email = json.load(open("service_account.json"))["client_email"]
+        errors.append(f"需要主人把淨值表共用給服務帳戶 {email}(檢視者即可)")
+        return []
+    header = rows[0]
+    col = {name: i for i, name in enumerate(header) if name}
+    # 帳戶區:「日期」後到第一個空白表頭為止;股票淨值、期貨帳戶另計,其餘(銀行、電子支付、現金)算現金
+    end = header.index("", 1) if "" in header[1:] else len(header)
+    accounts = header[1:end]
+    stocks = [c for c in accounts if c.endswith("股票淨值")]
+    futures = [c for c in accounts if c.endswith("期貨帳戶")]
+    cash = [c for c in accounts if c not in stocks + futures]
+
+    def total(r, cols):
+        return sum(number(r[col[c]]) for c in cols)
+
+    out = []
+    for r in rows[1:]:
+        if not r or r[0] == "":
+            continue
+        r = filled(r, len(header))
+        out.append({"date": iso(r[0]), "net_worth": number(r[col["淨值"]]), "mortgage": number(r[col["房貸剩餘"]]),
+                    "property": number(r[col["房產價值"]]), "total_assets": number(r[col["總資產"]]),
+                    "cash_accounts": total(r, cash), "stocks": total(r, stocks), "futures": total(r, futures)})
+    return sorted(out, key=lambda x: x["date"])
+
+
+DAILY = {"market_value": "持股市值", "cash": "現金", "unsettled": "未交割淨額", "total": "帳戶總值",
+         "unrealized": "未實現損益", "net_deposit": "累計淨注資", "real_pnl": "真實累計損益"}
+HOLDING = {"stock": "股名", "shares": "股數", "avg_cost": "平均成本", "price": "市價", "market_value": "市值",
+           "unrealized": "未實現損益", "unrealized_pct": "未實現損益率"}
+
+
+def table(session, tab, errors):
+    """讀淨值表某分頁,回傳 (欄名→索引, 資料列);讀不到回 None 並記進 errors。"""
+    rows = get(session, networth.API, f"'{tab}'!A1:Z", errors, f"淨值表「{tab}」分頁")
+    if not rows:
+        return None
+    return {name: i for i, name in enumerate(rows[0]) if name}, [filled(r, len(rows[0])) for r in rows[1:]]
+
+
+def stocks_daily(session, year, errors):
+    out = []
+    for account in ["元富", "玉山"]:
+        t = table(session, f"每日總覽-{account} {year}", errors)
+        if t is None:
+            continue
+        col, rows = t
+        for r in rows:
+            values = {k: optional(r[col[name]]) for k, name in DAILY.items()}
+            if r[0] == "" or all(v is None for v in values.values()):
+                continue  # 整列空白
+            out.append({"date": iso(r[0]), "account": account, **values})
+    return sorted(out, key=lambda x: x["date"])
+
+
+def holdings_latest(session, year, errors):
+    t = table(session, f"每日持股 {year}", errors)
+    if t is None:
+        return []
+    col, rows = t
+    rows = [r for r in rows if r[0] != "" and r[col["股名"]] != ""]
+    if not rows:
+        return []
+    latest = max(iso(r[0]) for r in rows)
+    return [{"date": latest, "account": r[col["帳戶"]],
+             **{k: r[col[name]] if k == "stock" else optional(r[col[name]]) for k, name in HOLDING.items()}}
+            for r in rows if iso(r[0]) == latest]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", required=True)
+    out_path = parser.parse_args().out
+    now = datetime.datetime.now(ZoneInfo("Asia/Taipei"))
+    session = main.sheets()
+    errors = []
+    snapshot = {"generated_at": now.isoformat(timespec="seconds"), **bookkeeping(session, now.year, errors),
+                "networth": net_worth(session, errors), "stocks_daily": stocks_daily(session, now.year, errors),
+                "holdings_latest": holdings_latest(session, now.year, errors), "errors": errors}
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(snapshot, f, ensure_ascii=False, indent=2)
+    for e in errors:
+        print("❌", e)
