@@ -13,9 +13,14 @@
 - 信用卡可用額度 = 額度 − 月底已占用額度。已占用 = 當月帳單應繳總額 + 下月帳單裡消費日 ≤ 月底的
   所有明細(含繳款,繳款是負數;月底後才扣款的就不扣)。所以要等下個月帳單寄來才寫。
   驗算:當月應繳 + 下月全部明細 = 下月應繳。分期未到期本金沒算進去。
+
+另外把證券月對帳單上的手續費折讓填進「股票損益表 YYYY」:當月對帳單的折讓下個月才撥入,
+所以填在下個月那列(11 月對帳單 → 12 月列;12 月對帳單 → 隔年的表 1 月列,表由 trade-sync 跨年建立)。
+格子是 0 或空白才寫,已有不同的數字就報錯、不覆蓋。
 """
 import calendar
 import datetime
+import email
 import re
 import sys
 from email.header import decode_header, make_header
@@ -36,6 +41,14 @@ START = (2026, 11)  # 使用者手動記到 2026-05,6–10 月不補
 ABANDONED = ["中信股票帳戶", "中信股票淨值", "康和期貨帳戶"]  # 已不用的帳戶,填 0
 AUTO = ["中信台幣帳戶", "中信外幣帳戶", "房貸剩餘", "彰銀帳戶", "富邦帳戶", "將來帳戶", "Richert帳戶", "永豐期貨帳戶",
         "玉山台幣帳戶", "玉山股票淨值", "元富分帳", "元富股票淨值", "台新可用額度", "國泰可用額度", "中信可用額度"]
+REBATE_TAB = "股票損益表 {year}"
+# (股票損益表欄名, 名稱, 寄件者, 主旨, 附件檔名開頭, PDF 密碼取身分證字號後幾碼, 折讓金額)
+REBATES = [
+    ("元富折讓", "台新證券", "service@billu.tssco.com.tw", "台新證券電子月對帳單-{y}年{m}月", "綜合月對帳單", 4,
+     r"折讓[:：]\s*NT\$([\d,]+)\s*元\s*\({m}月\)"),
+    ("玉山折讓", "玉山證券", "esunnotify@bhcr.esunsec.com.tw", "綜合月對帳單 {y}年{m}月", "綜合月對帳單", None,
+     r"手續費折讓金額\s*([\d,]+)\s*元"),
+]
 
 
 def amount(text):
@@ -229,6 +242,64 @@ def write(month_end, values, dry_run):
         session.post(f"{API}/values:batchUpdate", json={"valueInputOption": "USER_ENTERED", "data": data}).raise_for_status()
 
 
+def rebates(year, month, errors):
+    """當月證券對帳單上的手續費折讓:{股票損益表欄名: 金額}。對帳單還沒寄來的不列。"""
+    pw = load_env()["CTBC_PDF_PASSWORD"]
+    imap = gmail.connect()
+    values = {}
+    for col, name, sender, subject, prefix, tail, pattern in REBATES:
+        # 用 Gmail 搜尋語法在伺服器端連主旨一起篩,只下載對帳單那封
+        # (同寄件者每天還有交割憑單,用 gmail.search 會整個月逐封下載)
+        imap.literal = f'from:{sender} subject:"{subject.format(y=year, m=month)}" after:{year}/{month:02d}/01'.encode()
+        _, data = imap.search("UTF-8", "X-GM-RAW")
+        texts = []
+        for num in data[0].split():
+            _, fetched = imap.fetch(num, "(RFC822)")
+            texts += main.pdf_attachments(email.message_from_bytes(fetched[0][1]), pw[-tail:] if tail else pw, prefix)
+        if not texts:
+            continue
+        m = re.search(pattern.format(m=month), texts[-1])
+        if m:
+            values[col] = amount(m.group(1))
+        else:
+            errors.append(f"{name}:對帳單裡找不到折讓金額,格式可能變了")
+    return values
+
+
+def write_rebates(year, month, values, errors, dry_run):
+    """折讓填進下個月那列;格子是 0 或空白才寫。"""
+    if not values:
+        return
+    nxt = datetime.date(year + month // 12, month % 12 + 1, 1)
+    tab = REBATE_TAB.format(year=nxt.year)
+    session = main.sheets()
+    resp = session.get(f"{API}/values/'{tab}'!P1:AZ60", params={"valueRenderOption": "UNFORMATTED_VALUE"})
+    if resp.status_code == 400:
+        errors.append(f"折讓:還沒有「{tab}」分頁(trade-sync 跨年第一次同步時建立)")
+        return
+    grid = resp.json()["values"]
+    header = next(r for r in grid if "月份" in r)
+    month_col = header.index("月份")
+    serial = (nxt - datetime.date(1899, 12, 30)).days
+    row = next((i for i, r in enumerate(grid) if len(r) > month_col and r[month_col] == serial), None)
+    if row is None:
+        errors.append(f"折讓:「{tab}」找不到 {nxt:%Y-%m} 那列")
+        return
+    data = []
+    for col, v in values.items():
+        j = header.index(col)
+        old = grid[row][j] if j < len(grid[row]) else ""
+        if old == v:
+            continue
+        if old not in ("", 0):
+            errors.append(f"折讓:{tab} {nxt:%Y-%m} {col} 已經是 {old},對帳單是 {v},沒覆蓋")
+            continue
+        print(f"  {tab} {nxt:%Y-%m} {col}: {old} → {v}")
+        data.append({"range": f"'{tab}'!{column_letter(15 + j)}{row + 1}", "values": [[v]]})  # P 欄是第 15 欄(0 起算)
+    if data and not dry_run:
+        session.post(f"{API}/values:batchUpdate", json={"valueInputOption": "USER_ENTERED", "data": data}).raise_for_status()
+
+
 def column_letter(i):
     s = ""
     i += 1
@@ -253,6 +324,7 @@ if __name__ == "__main__":
     errors = []
     month_end, values = collect(y, m, errors)
     write(month_end, values, "--dry-run" in sys.argv)
+    write_rebates(y, m, rebates(y, m, errors), errors, "--dry-run" in sys.argv)
     for e in errors:
         print("❌", e)
     sys.exit(1 if errors else 0)
