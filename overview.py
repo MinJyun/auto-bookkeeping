@@ -149,6 +149,18 @@ def holdings_latest(session, year, errors):
             for r in rows if iso(r[0]) == latest]
 
 
+def pnl_daily(session, year, errors):
+    """淨值表「總收益 <年>」分頁的每日收益,舊到新;回傳 (每日列表, 加總)。"""
+    t = table(session, f"總收益 {year}", errors)
+    if t is None:
+        return [], 0
+    col, rows = t
+    out = sorted(({"date": iso(r[col["日期"]]), "pnl": number(r[col["收益"]])}
+                  for r in rows if r[col["日期"]] != "" and r[col["收益"]] != ""), key=lambda x: x["date"])
+    total = round(sum(x["pnl"] for x in out), 2)  # 浮點加總的尾差
+    return out, int(total) if total == int(total) else total
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
@@ -156,9 +168,11 @@ if __name__ == "__main__":
     now = datetime.datetime.now(ZoneInfo("Asia/Taipei"))
     session = main.sheets()
     errors = []
+    pnl, pnl_ytd = pnl_daily(session, now.year, errors)
     snapshot = {"generated_at": now.isoformat(timespec="seconds"), **bookkeeping(session, now.year, errors),
                 "networth": net_worth(session, errors), "stocks_daily": stocks_daily(session, now.year, errors),
-                "holdings_latest": holdings_latest(session, now.year, errors), "errors": errors}
+                "holdings_latest": holdings_latest(session, now.year, errors),
+                "pnl_daily": pnl, "pnl_ytd": pnl_ytd, "errors": errors}
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(snapshot, f, ensure_ascii=False, indent=2)
     for e in errors:
