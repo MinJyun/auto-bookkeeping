@@ -3,12 +3,13 @@
 這份 PDF 的中文字無法抽出文字(字型沒有 Unicode 對照),所以只靠數字欄位的排列來辨識:
 貸款帳號  起日~迄日  貸款本金  最近一次還款日期  最近一次還款金額  貸款餘額
 
-用法: python3 ctbc.py samples/CTBC_Bank_Estatement_11511.pdf
+用法: python -m autobook.banks.ctbc samples/CTBC_Bank_Estatement_11511.pdf
 """
+import getpass
 import re
 import sys
 
-from taishin import load_env, pdf_text
+from autobook.pdf import pdf_text
 
 LOAN_LINE = re.compile(
     r"(\d+\*+\d+\*)\s+\d{4}/\d{2}/\d{2}~\d{4}/\d{2}/\d{2}\s+([\d,.]+)"
@@ -33,7 +34,7 @@ def parse(text):
 
 
 if __name__ == "__main__":
-    text = pdf_text(sys.argv[1], load_env()["CTBC_PDF_PASSWORD"])
+    text = pdf_text(sys.argv[1], getpass.getpass("PDF 密碼:"))
     loans = parse(text)
     for loan in loans:
         print(loan)

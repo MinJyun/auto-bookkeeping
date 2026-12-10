@@ -3,7 +3,7 @@
 規則依序比對,依據是使用者過去在記帳城市的記法:
 1. 訂閱服務 → 3C(常是國外刷卡,但不是出國花的)
 2. 國外交易 → 旅遊(出國期間的吃住行都記旅遊)
-3. 商店名稱關鍵字
+3. 商店名稱關鍵字(使用者自訂的優先)
 4. 國泰通知信自帶的消費類別
 都對不上 → 未分類
 """
@@ -39,13 +39,14 @@ def normalize(text):
     return unicodedata.normalize("NFKC", text).upper()  # 全形轉半形,例如「ＫＦＣ」→「KFC」
 
 
-def classify(merchant, foreign=False, bank_category=""):
+def classify(merchant, foreign=False, bank_category="", custom=None):
+    """custom:使用者自訂的 {關鍵字: 類別},比內建關鍵字優先。"""
     name = normalize(merchant)
     if any(s in name for s in SUBSCRIPTIONS):
         return "3C"
     if foreign:
         return "旅遊"
-    for keyword, category in KEYWORDS:
+    for keyword, category in [*(custom or {}).items(), *KEYWORDS]:
         if normalize(keyword) in name:
             return category
     return CATHAY.get(bank_category, UNCLASSIFIED)

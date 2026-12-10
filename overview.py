@@ -8,8 +8,8 @@ import json
 import re
 from zoneinfo import ZoneInfo
 
-import main
 import networth
+from autobook.store import serial_to_iso
 
 RECENT = 20
 
@@ -28,7 +28,7 @@ def number(v):
 def iso(v):
     """日期轉 YYYY-MM-DD:序號(UNFORMATTED)或「2022/11/26」這類字串。"""
     if isinstance(v, (int, float)):
-        return main.serial_to_iso(v)
+        return serial_to_iso(v)
     return datetime.date.fromisoformat(str(v).strip().replace("/", "-")).isoformat()
 
 
@@ -51,7 +51,7 @@ def get(session, api, rng, errors, what):
 
 def bookkeeping(session, year, errors):
     out = {"yearly": [], "monthly": [], "categories": [], "recent": []}
-    rows = get(session, main.API, "統計!A5:I", errors, "記帳表「統計」分頁")
+    rows = get(session, networth.BOOKKEEPING_API, "統計!A5:I", errors, "記帳表「統計」分頁")
     if rows is not None:
         for r in map(lambda r: filled(r, 9), rows):
             if str(r[0]).strip().isdigit() and any(x != "" for x in r[1:4]):  # 年度總覽:只留有數字的年份
@@ -60,14 +60,14 @@ def bookkeeping(session, year, errors):
             if str(r[5]).strip().isdigit() and 1 <= int(r[5]) <= 12:
                 out["monthly"].append({"month": int(r[5]), "income": number(r[6]),
                                        "expense": number(r[7]), "balance": number(r[8])})
-    rows = get(session, main.API, "統計!A21:B", errors, "記帳表「統計」支出類別")
+    rows = get(session, networth.BOOKKEEPING_API, "統計!A21:B", errors, "記帳表「統計」支出類別")
     if rows is not None:
         for r in rows:
             if not r or r[0] == "":
                 break  # 類別表到空列為止
             out["categories"].append({"category": r[0], "amount": number(filled(r, 2)[1])})
         out["categories"].sort(key=lambda c: c["amount"], reverse=True)
-    rows = get(session, main.API, f"{year}!A2:F", errors, f"記帳表「{year}」分頁")
+    rows = get(session, networth.BOOKKEEPING_API, f"{year}!A2:F", errors, f"記帳表「{year}」分頁")
     if rows is not None:
         rows = [filled(r, 6) for r in rows if r and r[0] != ""]
         rows.sort(key=lambda r: iso(r[0]))
@@ -166,7 +166,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", required=True)
     out_path = parser.parse_args().out
     now = datetime.datetime.now(ZoneInfo("Asia/Taipei"))
-    session = main.sheets()
+    session = networth.sheets()
     errors = []
     pnl, pnl_ytd = pnl_daily(session, now.year, errors)
     snapshot = {"generated_at": now.isoformat(timespec="seconds"), **bookkeeping(session, now.year, errors),

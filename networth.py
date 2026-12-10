@@ -25,16 +25,20 @@ import re
 import sys
 from email.header import decode_header, make_header
 
-import cathay
-import cathay_bill
-import chb
-import ctbc_card
-import gmail
-import main
-import taishin
-from taishin import load_env
+from google.auth.transport.requests import AuthorizedSession
+from google.oauth2.service_account import Credentials
 
-SHEET_ID = load_env()["NETWORTH_SHEET_ID"]
+from autobook import config, gmail
+from autobook.banks import cathay, cathay_bill, chb, ctbc, ctbc_card, taishin
+from autobook.pdf import pdf_attachments
+from autobook.sources import CHB_SENDER, CTBC_SENDER, TAISHIN_SENDER
+from autobook.store import serial_to_iso
+
+# 個人設定在 config.toml 的 [networth]:sheet_id(淨值表)、pdf_password(各銀行對帳單共用的密碼)
+CFG = config.load()
+SHEET_ID = CFG["networth"]["sheet_id"]
+PDF_PASSWORD = CFG["networth"]["pdf_password"]
+BOOKKEEPING_API = f"https://sheets.googleapis.com/v4/spreadsheets/{CFG['output']['sheet_id']}"  # overview.py 用
 API = f"https://sheets.googleapis.com/v4/spreadsheets/{SHEET_ID}"
 TAB = "淨值記錄表"
 START = (2026, 11)  # 使用者手動記到 2026-05,6–10 月不補
@@ -51,6 +55,12 @@ REBATES = [
 ]
 
 
+def sheets():
+    return AuthorizedSession(Credentials.from_service_account_file(
+        str(config.path(CFG, CFG["output"].get("service_account", "service_account.json"))),
+        scopes=["https://www.googleapis.com/auth/spreadsheets"]))
+
+
 def amount(text):
     return round(float(text.replace(",", "")))
 
@@ -60,7 +70,7 @@ def statements(imap, sender, since, subject, prefix, password):
     texts = []
     for message in gmail.search(imap, sender, since):
         if subject in str(make_header(decode_header(message["Subject"]))):
-            texts += main.pdf_attachments(message, password, prefix)
+            texts += pdf_attachments(message, password, prefix)
     return texts
 
 
@@ -103,7 +113,7 @@ def overview(session, tab, month_end):
     rows = session.get(f"{API}/values/{tab}!A2:E", params={"valueRenderOption": "UNFORMATTED_VALUE"}).json()["values"]
     first = month_end.replace(day=1)
     rows = [r for r in rows if r and isinstance(r[0], (int, float))
-            and first <= datetime.date.fromisoformat(main.serial_to_iso(r[0])) <= month_end]
+            and first <= datetime.date.fromisoformat(serial_to_iso(r[0])) <= month_end]
     if not rows:
         return None
     last = max(rows, key=lambda r: r[0])
@@ -111,13 +121,12 @@ def overview(session, tab, month_end):
 
 
 def collect(year, month, errors):
-    env = load_env()
-    pw = env["CTBC_PDF_PASSWORD"]
+    pw = PDF_PASSWORD
     month_end = datetime.date(year, month, calendar.monthrange(year, month)[1])
     nxt = month_end + datetime.timedelta(days=1)
     since = month_end.replace(day=1)
     values = {}
-    imap = gmail.connect()
+    imap = gmail.connect(CFG)
 
     def one(name, texts):
         if len(texts) > 1:
@@ -125,16 +134,16 @@ def collect(year, month, errors):
         return texts[-1] if texts else None
 
     # 中信主旨的年月是寄出月份:10 月的對帳單 11/06 寄,主旨「電子對帳單 11511」
-    t = one("中信", statements(imap, main.CTBC_SENDER, since, f"電子對帳單 {nxt.year - 1911}{nxt.month:02d}",
+    t = one("中信", statements(imap, CTBC_SENDER, since, f"電子對帳單 {nxt.year - 1911}{nxt.month:02d}",
                                "CTBC_Bank_Estatement_", pw))
     if t:
         twd, foreign = ctbc_deposits(t)
         values["中信台幣帳戶"], values["中信外幣帳戶"] = twd, foreign
-        loans = main.ctbc.parse(t)
+        loans = ctbc.parse(t)
         if loans:
             values["房貸剩餘"] = sum(loan["balance"] for loan in loans)
 
-    t = one("彰銀", statements(imap, main.CHB_SENDER, since, f"{year}年{month}月份綜合對帳單", "彰銀綜合對帳單", pw))
+    t = one("彰銀", statements(imap, CHB_SENDER, since, f"{year}年{month}月份綜合對帳單", "彰銀綜合對帳單", pw))
     if t:
         _, ok = chb.parse(t)
         if ok:
@@ -147,7 +156,7 @@ def collect(year, month, errors):
          r"資產總計\s+([\d,.]+)"),
         ("將來帳戶", "將來", "no_reply@eblsdr.nextbank.com.tw", f"{year}年{month}月綜合對帳單", "NEXTBANK_綜合對帳單",
          r"總餘額[:：]\s*NT\$([\d,]+)"),
-        ("Richert帳戶", "Richart", main.TAISHIN_SENDER, f"綜合對帳單 {year}年{month}月份", "電子對帳單",
+        ("Richert帳戶", "Richart", TAISHIN_SENDER, f"綜合對帳單 {year}年{month}月份", "電子對帳單",
          r"Richart總資產\s+\$([\d,]+)"),
         ("永豐期貨帳戶", "永豐期貨", "service@bhu.sinotrade.com.tw", "期貨月對帳單", f"{year}年{month}月期貨月對帳單",
          r"權益總值\s+(-?[\d,.]+)"),
@@ -160,7 +169,7 @@ def collect(year, month, errors):
             else:
                 errors.append(f"{name}:對帳單裡找不到餘額,格式可能變了")
 
-    session = main.sheets()
+    session = sheets()
     for tab, cash_col, stock_col in [("每日總覽-玉山 2026", "玉山台幣帳戶", "玉山股票淨值"),
                                      ("每日總覽-元富 2026", "元富分帳", "元富股票淨值")]:
         tab = tab.replace("2026", str(year))
@@ -169,16 +178,16 @@ def collect(year, month, errors):
             values[cash_col], values[stock_col] = got
 
     # 信用卡:當月帳單 + 下月帳單
-    for name, sender, subject, prefix, parse, pw_key, col in [
-        ("台新卡", main.TAISHIN_SENDER, "信用卡電子帳單 {y}年{m}月", "TSB_Creditcard_Estatement_", taishin_bill_all,
-         "TAISHIN_PDF_PASSWORD", "台新"),
+    for name, sender, subject, prefix, parse, card_pw, col in [
+        ("台新卡", TAISHIN_SENDER, "信用卡電子帳單 {y}年{m}月", "TSB_Creditcard_Estatement_", taishin_bill_all,
+         CFG["banks"]["taishin_card"]["pdf_password"], "台新"),
         ("國泰卡", cathay.SENDER, "信用卡{y}年{m}月電子帳單", "信用卡電子帳單消費明細", cathay_bill_all,
-         "CTBC_PDF_PASSWORD", "國泰"),
-        ("中信卡", main.CTBC_SENDER, "信用卡電子帳單 {roc}{m:02d}", "CTBC_card_Estatement_", ctbc_card_all,
-         "CTBC_PDF_PASSWORD", "中信"),
+         PDF_PASSWORD, "國泰"),
+        ("中信卡", CTBC_SENDER, "信用卡電子帳單 {roc}{m:02d}", "CTBC_card_Estatement_", ctbc_card_all,
+         PDF_PASSWORD, "中信"),
     ]:
-        cur = one(name, statements(imap, sender, since, subject.format(y=year, m=month, roc=year - 1911), prefix, env[pw_key]))
-        later = one(name, statements(imap, sender, nxt, subject.format(y=nxt.year, m=nxt.month, roc=nxt.year - 1911), prefix, env[pw_key]))
+        cur = one(name, statements(imap, sender, since, subject.format(y=year, m=month, roc=year - 1911), prefix, card_pw))
+        later = one(name, statements(imap, sender, nxt, subject.format(y=nxt.year, m=nxt.month, roc=nxt.year - 1911), prefix, card_pw))
         if not cur:
             continue
         cur_total, _ = parse(cur)
@@ -195,7 +204,7 @@ def collect(year, month, errors):
 
 
 def write(month_end, values, dry_run):
-    session = main.sheets()
+    session = sheets()
     sheet_id = next(s["properties"]["sheetId"] for s in session.get(API, params={"fields": "sheets.properties"}).json()["sheets"]
                     if s["properties"]["title"] == TAB)
     rows = session.get(f"{API}/values/{TAB}!A1:AL", params={"valueRenderOption": "UNFORMATTED_VALUE"}).json()["values"]
@@ -248,8 +257,8 @@ def write(month_end, values, dry_run):
 
 def rebates(year, month, errors):
     """當月證券對帳單上的手續費折讓:{股票損益表欄名: 金額}。對帳單還沒寄來的不列。"""
-    pw = load_env()["CTBC_PDF_PASSWORD"]
-    imap = gmail.connect()
+    pw = PDF_PASSWORD
+    imap = gmail.connect(CFG)
     values = {}
     for col, name, sender, subject, prefix, tail, pattern in REBATES:
         # 用 Gmail 搜尋語法在伺服器端連主旨一起篩,只下載對帳單那封
@@ -259,7 +268,7 @@ def rebates(year, month, errors):
         texts = []
         for num in data[0].split():
             _, fetched = imap.fetch(num, "(RFC822)")
-            texts += main.pdf_attachments(email.message_from_bytes(fetched[0][1]), pw[-tail:] if tail else pw, prefix)
+            texts += pdf_attachments(email.message_from_bytes(fetched[0][1]), pw[-tail:] if tail else pw, prefix)
         if not texts:
             continue
         m = re.search(pattern.format(m=month), texts[-1])
@@ -276,7 +285,7 @@ def write_rebates(year, month, values, errors, dry_run):
         return
     nxt = datetime.date(year + month // 12, month % 12 + 1, 1)
     tab = REBATE_TAB.format(year=nxt.year)
-    session = main.sheets()
+    session = sheets()
     resp = session.get(f"{API}/values/'{tab}'!P1:AZ60", params={"valueRenderOption": "UNFORMATTED_VALUE"})
     if resp.status_code == 400:
         errors.append(f"折讓:還沒有「{tab}」分頁(trade-sync 跨年第一次同步時建立)")

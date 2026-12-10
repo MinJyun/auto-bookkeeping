@@ -1,8 +1,8 @@
 """分類、去重 ID、淨值計算。"""
-import categories
-import main
 import networth
 import overview
+from autobook import categories
+from autobook.sources import bill_id, unix
 
 
 def test_classify():
@@ -17,16 +17,16 @@ def test_classify():
 def test_bill_id_stable_and_duplicates():
     t = {"date": "2026-10-01", "post_date": "2026-10-03", "merchant": "測試店", "amount": 100}
     seen = {}
-    first, second = main.bill_id("taishin", t, seen), main.bill_id("taishin", t, seen)
-    assert first == f"taishin:{main.unix('2026-10-01')}:100:" + first.rsplit(":", 1)[1]
+    first, second = bill_id("taishin", t, seen), bill_id("taishin", t, seen)
+    assert first == f"taishin:{unix('2026-10-01')}:100:" + first.rsplit(":", 1)[1]
     assert second == first + "#2"  # 同一份帳單完全相同的第二筆
-    assert main.bill_id("taishin", t, {}) == first  # 重跑(新的 seen)得到同一個 ID
-    other = main.bill_id("taishin", {**t, "merchant": "別家店"}, {})
+    assert bill_id("taishin", t, {}) == first  # 重跑(新的 seen)得到同一個 ID
+    other = bill_id("taishin", {**t, "merchant": "別家店"}, {})
     assert other != first  # 同天同金額不同店不會撞
 
 
 def test_unix_is_taipei_time():
-    assert main.unix("2026-01-01") == 1767196800  # 2025-12-31T16:00:00Z
+    assert unix("2026-01-01") == 1767196800  # 2025-12-31T16:00:00Z
 
 
 def test_ctbc_deposits():

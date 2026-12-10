@@ -1,0 +1,36 @@
+"""PDF 轉文字(需要系統有 poppler 的 pdftotext、pdftoppm)與信件附件處理。"""
+import subprocess
+import tempfile
+from email.header import decode_header, make_header
+
+
+def pdf_text(pdf_path, password):
+    result = subprocess.run(["pdftotext", "-layout", "-upw", password, str(pdf_path), "-"],
+                            capture_output=True, text=True)
+    if result.returncode:  # 不用 check=True:CalledProcessError 的訊息會印出整行指令,包含密碼
+        raise RuntimeError(f"pdftotext 解不開 {pdf_path}:{result.stderr.strip()}")
+    return result.stdout
+
+
+def roc_to_iso(roc):
+    year, month, day = roc.split("/")
+    return f"{int(year) + 1911}-{month}-{day}"
+
+
+def attachments(message, prefix):
+    """信件裡檔名以 prefix 開頭的附件內容(bytes)。"""
+    return [part.get_payload(decode=True) for part in message.walk()
+            if str(make_header(decode_header(part.get_filename() or ""))).startswith(prefix)]
+
+
+def with_temp_pdf(data, fn):
+    """把 PDF bytes 寫進暫存檔,呼叫 fn(路徑)。"""
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
+        f.write(data)
+        f.flush()
+        return fn(f.name)
+
+
+def pdf_attachments(message, password, prefix):
+    """信件裡檔名以 prefix 開頭的 PDF 附件解密後的文字。"""
+    return [with_temp_pdf(data, lambda path: pdf_text(path, password)) for data in attachments(message, prefix)]

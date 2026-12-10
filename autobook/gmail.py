@@ -3,15 +3,11 @@ import email
 import imaplib
 import re
 
-from taishin import load_env
 
-
-
-def connect():
-    """登入並以唯讀選取「所有郵件」(資料夾名稱是中文編碼,用 \\All 旗標找)。"""
+def connect(cfg):
+    """登入並以唯讀選取「所有郵件」(資料夾名稱依語言而不同,用 \\All 旗標找)。"""
     imap = imaplib.IMAP4_SSL("imap.gmail.com")
-    env = load_env()
-    imap.login(env["GMAIL_USER"], env["GMAIL_APP_PASSWORD"])
+    imap.login(cfg["gmail"]["user"], cfg["gmail"]["app_password"])
     _, boxes = imap.list()
     all_mail = next(re.search(rb'"([^"]+)"$', b).group(1).decode() for b in boxes if rb"\All" in b)
     imap.select(f'"{all_mail}"', readonly=True)

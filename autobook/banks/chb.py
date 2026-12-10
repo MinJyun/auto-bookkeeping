@@ -2,12 +2,13 @@
 
 每列:帳號  交易日期 時間  記帳日  摘要  TWD  支出金額  存入金額  餘額  備註
 
-用法: python3 chb.py <彰銀綜合對帳單.pdf>
+用法: python -m autobook.banks.chb <彰銀綜合對帳單.pdf>
 """
+import getpass
 import re
 import sys
 
-from taishin import load_env, pdf_text, roc_to_iso
+from autobook.pdf import pdf_text, roc_to_iso
 
 TXN_LINE = re.compile(
     r"^\s*\S+\s+(\d{3}/\d{2}/\d{2}) (\d{2}:\d{2}):\d{2}\s+\d{3}/\d{2}/\d{2}\s+(\S+)\s+TWD"
@@ -39,7 +40,7 @@ def parse(text):
 
 
 if __name__ == "__main__":
-    txns, ok = parse(pdf_text(sys.argv[1], load_env()["CTBC_PDF_PASSWORD"]))
+    txns, ok = parse(pdf_text(sys.argv[1], getpass.getpass("PDF 密碼:")))
     for t in txns:
         print("\t".join(str(v) for v in t.values()))
     print(f"\n{len(txns)} 筆,餘額驗算", "✅ 相符" if ok else "❌ 不符")

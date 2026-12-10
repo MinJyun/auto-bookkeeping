@@ -1,38 +1,17 @@
 """解析台新信用卡電子帳單 PDF(需要系統有 pdftotext)。
 
-用法: python3 taishin.py samples/TSB_Creditcard_Estatement_202610.pdf
+用法: python -m autobook.banks.taishin <TSB_Creditcard_Estatement_YYYYMM.pdf>
 """
+import getpass
 import re
-import subprocess
 import sys
-from pathlib import Path
+
+from autobook.pdf import pdf_text, roc_to_iso
 
 DATE_LINE = re.compile(r"^\s*(\d{3}/\d{2}/\d{2})\s+(\d{3}/\d{2}/\d{2})\s+(.*)$")
 AMOUNT = re.compile(r"^(-?[\d,]+)(?: \d{4})?$")  # 金額,後面可能黏著外幣折算日
 PAYMENT = "扣繳台新信用卡款"
 FEE = "國外交易服務費"
-
-
-def load_env(path=".env"):
-    env = {}
-    for line in Path(path).read_text().splitlines():
-        if "=" in line and not line.lstrip().startswith("#"):
-            key, value = line.split("=", 1)
-            env[key.strip()] = value.strip()
-    return env
-
-
-def pdf_text(pdf_path, password):
-    result = subprocess.run(["pdftotext", "-layout", "-upw", password, str(pdf_path), "-"],
-                            capture_output=True, text=True)
-    if result.returncode:  # 不用 check=True:CalledProcessError 的訊息會印出整行指令,包含密碼
-        raise RuntimeError(f"pdftotext 解不開 {pdf_path}:{result.stderr.strip()}")
-    return result.stdout
-
-
-def roc_to_iso(roc):
-    year, month, day = roc.split("/")
-    return f"{int(year) + 1911}-{month}-{day}"
 
 
 def parse(text, keep_payments=False):
@@ -100,7 +79,7 @@ def merge_fees(rows):
 
 
 if __name__ == "__main__":
-    text = pdf_text(sys.argv[1], load_env()["TAISHIN_PDF_PASSWORD"])
+    text = pdf_text(sys.argv[1], getpass.getpass("PDF 密碼:"))
     rows, statement_total = parse(text)
     for r in rows:
         print("\t".join(str(v) for v in r.values()))

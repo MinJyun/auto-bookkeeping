@@ -5,12 +5,13 @@
 - 分期款(交易說明結尾是「期數/總期數」)標記 installment:原消費當初已記全額,不再記
 - 驗算:所有明細(含手續費、分期款)合計 = 「正卡本期消費」
 
-用法: python3 cathay_bill.py <信用卡電子帳單消費明細_YYYMM.pdf>
+用法: python -m autobook.banks.cathay_bill <信用卡電子帳單消費明細_YYYMM.pdf>
 """
+import getpass
 import re
 import sys
 
-from taishin import load_env, pdf_text
+from autobook.pdf import pdf_text
 
 LINE = re.compile(
     r"^\s*(\d{2}/\d{2})\s+(\d{2}/\d{2})\s+(.+?)\s{2,}(-?[\d,]+)\s+\d{4}(?:\s+\d{4})?"
@@ -62,7 +63,7 @@ def parse(text):
 
 
 if __name__ == "__main__":
-    txns, total, parsed_total = parse(pdf_text(sys.argv[1], load_env()["CTBC_PDF_PASSWORD"]))
+    txns, total, parsed_total = parse(pdf_text(sys.argv[1], getpass.getpass("PDF 密碼:")))
     for t in txns:
         print("\t".join(str(v) for v in t.values()))
     print(f"\n{len(txns)} 筆,明細合計 {parsed_total},帳單正卡本期消費 {total}",

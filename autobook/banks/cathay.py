@@ -6,7 +6,7 @@
 空欄位是 &nbsp;(非特約商店沒有商店名稱、部分交易沒有消費地區)。
 金額是授權時的新臺幣金額,外幣交易實際請款以帳單為準。
 
-用法: python3 cathay.py [起始日 YYYY-MM-DD,預設 30 天前]
+用法: python -m autobook.banks.cathay [起始日 YYYY-MM-DD,預設 30 天前]
 """
 import datetime
 import html
@@ -14,7 +14,7 @@ import re
 import sys
 from email.header import decode_header, make_header
 
-import gmail
+from autobook import config, gmail
 
 SENDER = "service@pxbillrc01.cathaybk.com.tw"
 SUBJECT = "消費彙整通知"
@@ -49,14 +49,9 @@ def parse(body):
     return txns
 
 
-def fetch(since):
-    imap = gmail.connect()
-    try:
-        messages = gmail.search(imap, SENDER, since)
-    finally:
-        imap.logout()
+def fetch(imap, since):
     txns = []
-    for m in messages:
+    for m in gmail.search(imap, SENDER, since):
         if SUBJECT in str(make_header(decode_header(m["Subject"]))):
             txns += parse(gmail.html_body(m))
     return txns
@@ -65,7 +60,11 @@ def fetch(since):
 if __name__ == "__main__":
     since = (datetime.date.fromisoformat(sys.argv[1]) if len(sys.argv) > 1
              else datetime.date.today() - datetime.timedelta(days=30))
-    txns = fetch(since)
+    imap = gmail.connect(config.load())
+    try:
+        txns = fetch(imap, since)
+    finally:
+        imap.logout()
     for t in txns:
         print("\t".join(str(v) for v in t.values()))
     print(f"\n{len(txns)} 筆,合計 {sum(t['amount'] for t in txns)}")

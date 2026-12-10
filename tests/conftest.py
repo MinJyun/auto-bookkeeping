@@ -1,17 +1,26 @@
-"""測試不碰真的 Gmail、Google Sheets、OCR。
+"""測試不碰真的 Gmail、Google 試算表、OCR。
 
-main.py、networth.py 在 import 時會讀 .env(Sheet ID 等),所以把 load_env 預設路徑換成一份假的 .env。
+networth.py 在 import 時會讀設定檔(Sheet ID 等),所以用環境變數指向一份假的 config.toml。
 """
+import os
 import tempfile
 from pathlib import Path
 
 _tmp = tempfile.mkdtemp()
-Path(_tmp, ".env").write_text(
-    "GMAIL_USER=test@example.com\nGMAIL_APP_PASSWORD=x\n"
-    "BOOKKEEPING_SHEET_ID=fake-bookkeeping\nNETWORTH_SHEET_ID=fake-networth\n"
-    "CHB_TRAVEL_FUND_NOTE=99999999999999999999\n"
-    "TAISHIN_PDF_PASSWORD=x\nCTBC_PDF_PASSWORD=x\n"
-)
-import taishin  # noqa: E402
+Path(_tmp, "config.toml").write_text("""
+[gmail]
+user = "test@example.com"
+app_password = "x"
 
-taishin.load_env.__defaults__ = (str(Path(_tmp, ".env")),)
+[output]
+type = "google_sheet"
+sheet_id = "fake-bookkeeping"
+
+[networth]
+sheet_id = "fake-networth"
+pdf_password = "x"
+
+[banks.taishin_card]
+pdf_password = "x"
+""", encoding="utf-8")
+os.environ["AUTOBOOK_CONFIG"] = str(Path(_tmp, "config.toml"))

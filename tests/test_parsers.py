@@ -1,10 +1,5 @@
 """各銀行解析器。所有帳單文字都是手寫的假資料,版面模仿 pdftotext -layout 的輸出。"""
-import cathay
-import cathay_bill
-import chb
-import ctbc
-import ctbc_card
-import taishin
+from autobook.banks import cathay, cathay_bill, chb, ctbc, ctbc_card, taishin
 
 TAISHIN = """\
 台新信用卡帳單

@@ -3,19 +3,20 @@
 PDF 的中文是 Type 3 字型,文字層抽不出中文,所以:
 - 日期、金額、卡號、消費地從文字層讀(pdftotext,準確)
 - 商店名稱用 macOS Vision OCR 從頁面圖片讀,依「每一列的日期位置」對齊到文字層的列
-  (需要 pyobjc-framework-Vision、pyobjc-framework-Quartz,uv run --with 帶入)
+  (需要 pyobjc-framework-Vision、pyobjc-framework-Quartz;不是 macOS 時商店名稱留空)
 - 「國外交易手續費」那列(只有金額、卡號)併進前一筆
 - 驗算:所有消費明細(含手續費)合計 = 摘要列的「本期帳款」
 
-用法: python3 ctbc_card.py <CTBC_card_Estatement_YYYMM.pdf>
+用法: python -m autobook.banks.ctbc_card <CTBC_card_Estatement_YYYMM.pdf>
 """
+import getpass
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from taishin import load_env, pdf_text, roc_to_iso
+from autobook.pdf import pdf_text, roc_to_iso
 
 ROC = r"\d{3}/\d{2}/\d{2}"
 CHARGE = re.compile(rf"^\s*({ROC})\s+({ROC})\s+(?:(.+?)\s{{2,}})?(-?[\d,]+)\s+(\d{{4}})"
@@ -116,11 +117,13 @@ def parse(text, merchants):
 
 
 def read(pdf_path, password):
-    return parse(pdf_text(pdf_path, password), ocr_merchants(pdf_path, password))
+    # OCR 用 macOS Vision,其他系統先不讀商店名稱(留空,分類成未分類)
+    merchants = ocr_merchants(pdf_path, password) if sys.platform == "darwin" else []
+    return parse(pdf_text(pdf_path, password), merchants)
 
 
 if __name__ == "__main__":
-    txns, info = read(sys.argv[1], load_env()["CTBC_PDF_PASSWORD"])
+    txns, info = read(sys.argv[1], getpass.getpass("PDF 密碼:"))
     for t in txns:
         print("\t".join(str(v) for v in t.values()))
     total = sum(t["amount"] for t in txns)

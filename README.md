@@ -1,13 +1,15 @@
 # auto-bookkeeping
 
-每天自動從 Gmail 讀信用卡帳單、消費通知與銀行對帳單 PDF,解析成一筆筆交易寫進 Google Sheet 記帳表;每月月底再把各帳戶餘額填進淨值表。用來取代手動在記帳 app 一筆一筆輸入。
+每天自動從 Gmail 讀信用卡帳單、消費通知與銀行對帳單 PDF,解析成一筆筆交易寫進本機 Excel 或 Google 試算表。用來取代手動在記帳 app 一筆一筆輸入。設定好 `config.toml` 就能用。
+
+(作者另有月底自動填淨值表的 `networth.py`,綁著自己的試算表欄位,只供參考。)
 
 ## 功能
 
-- **記帳**:IMAP 讀 Gmail → 解密 PDF 附件或解析通知信 HTML → 分類 → 去重後寫入 Google Sheet(依年份分頁)
+- **記帳**:IMAP 讀 Gmail → 解密 PDF 附件或解析通知信 HTML → 分類 → 去重後寫入 Excel 或 Google 試算表(每年一個工作表)
   - 信用卡:台新、國泰(即時消費通知 + 月帳單)、中信
   - 銀行:彰銀綜合對帳單(薪資、利息、繳費)、中信對帳單(貸款還款)
-- **淨值表**:月底自動填一列
+- **淨值表**(作者自用):月底自動填一列
   - 銀行與期貨帳戶:各家月對帳單的月底餘額
   - 證券:讀另一個專案每天寫入 Sheet 的「每日總覽」分頁,股票淨值 = 帳戶總值 − 現金
   - 信用卡可用額度:額度 − 月底已占用額度(由當月與下月帳單推算,見下方設計重點)
@@ -16,26 +18,34 @@
 ## 架構
 
 ```
-Gmail (IMAP, 唯讀)
+Gmail (IMAP, 唯讀)                    autobook/gmail.py
+  │
+  ▼
+autobook/banks/   每家銀行一個解析器(PDF 文字 → 交易列表 + 帳單合計)
   ├─ cathay.py        國泰消費通知信(HTML)
   ├─ cathay_bill.py   國泰信用卡帳單 PDF
-  ├─ taishin.py       台新信用卡帳單 PDF(也提供 pdftotext 與 .env 共用函式)
+  ├─ taishin.py       台新信用卡帳單 PDF
   ├─ ctbc_card.py     中信信用卡帳單 PDF(文字層 + macOS Vision OCR)
   ├─ ctbc.py          中信銀行對帳單 PDF
   └─ chb.py           彰銀綜合對帳單 PDF
-        │
-        ▼
-  categories.py       商店名稱 → 類別
-        │
-        ▼
-  main.py             彙整、去重、國泰通知信與帳單對帳,寫入記帳表
-  networth.py         月底帳戶餘額與信用卡可用額度,寫入淨值表
-  overview.py         讀記帳表、淨值表,輸出總覽 JSON(只讀)
-  run_daily.sh        依序跑 main.py、networth.py(launchd 每日觸發)
-  gmail.py            IMAP 連線與搜尋
+  │
+  ▼
+autobook/sources.py   找信、驗算、轉成記帳列(含分類 categories.py、去重 ID)
+  │
+  ▼
+autobook/run.py       去重、國泰通知信與帳單對帳
+  │
+  ▼
+autobook/store.py     Excel(openpyxl)或 Google 試算表
+
+autobook/config.py    讀 config.toml
+autobook/cli.py       autobook run 指令
+networth.py           (作者自用)月底帳戶餘額與信用卡可用額度,寫入淨值表
+overview.py           (作者自用)讀記帳表、淨值表,輸出總覽 JSON
+run_daily.sh          (作者自用)launchd 每日依序跑記帳與淨值表
 ```
 
-每家銀行一個解析模組,都是「PDF 文字 → 交易列表 + 帳單上的合計」的純函式,方便單獨測試與除錯;每個模組也能單獨執行,印出解析結果與驗算。
+解析器都是純函式,方便單獨測試與除錯;每個也能單獨執行(`python -m autobook.banks.taishin 帳單.pdf`),印出解析結果與驗算。輸出端只有讀列、新增、更新三個動作,所以 Excel 與 Google 試算表共用同一套去重與對帳邏輯。
 
 ## 設計重點
 
@@ -44,31 +54,33 @@ Gmail (IMAP, 唯讀)
 - **通知信先記、帳單為準**:國泰的即時消費通知先寫入;月帳單出來後找回對應列(日期差 1 天內、國內同額、國外差 5% 內),把金額換成實際請款(含國外交易手續費),保留使用者手動改過的類別。
 - **抽不出中文的 PDF 用 OCR 補**:中信 PDF 的中文是 Type 3 字型、沒有 Unicode 對照。日期、金額從文字層讀(準確),商店名稱用 macOS Vision OCR 讀頁面圖片,再依每列的日期對齊回去;OCR 漏列時往後找日期相符的列。因為 OCR 可能有錯字,這家的 ID 改用入帳日 + 卡號雜湊,不依賴商店名稱。
 - **信用卡可用額度的推算**:帳單只給結帳日的數字,但月底前已刷、尚未結帳的消費也占額度。月底已占用 = 當月應繳 + 下月帳單裡消費日 ≤ 月底的明細(含繳款),並以「當月應繳 + 下月全部明細 = 下月應繳」驗算,對不上就不填。
-- **不洩漏機密**:`pdftotext` 失敗時不用 `check=True`,避免例外訊息印出含 PDF 密碼的整行指令;帳號、Sheet ID 等個人設定都放 `.env`,不進版本控制。
+- **不洩漏機密**:`pdftotext` 失敗時不用 `check=True`,避免例外訊息印出含 PDF 密碼的整行指令;密碼、帳號、試算表 ID 等個人設定都放 `config.toml`,不進版本控制。
 - **`--dry-run`**:只印出將新增或更新的列,不寫入。
 
 ## 安裝與執行
 
-需要 macOS(中信帳單的 OCR 用 Vision framework)、[uv](https://docs.astral.sh/uv/)、poppler(`brew install poppler`,提供 `pdftotext`、`pdftoppm`)。
+需要 [uv](https://docs.astral.sh/uv/) 與 poppler(提供 `pdftotext`、`pdftoppm`):
 
-1. `cp .env.example .env`,填入 PDF 密碼、Gmail 帳號與[應用程式密碼](https://support.google.com/accounts/answer/185833)、兩份 Sheet 的 ID。
-2. 建立 Google Cloud 服務帳戶、開啟 Sheets API,金鑰存成 `service_account.json`,並把兩份 Sheet 共用給該服務帳戶。
+- macOS:`brew install poppler`
+- Windows:`winget install oschwartz10612.Poppler`(或 `scoop install poppler`),確認 `pdftotext` 在 PATH 裡。中信卡帳單的商店名稱靠 macOS OCR,在 Windows 會留空、分類成「未分類」。
+
+1. 安裝:`uv tool install git+https://github.com/MinJyun/auto-bookkeeping`
+2. 設定:照 [`config.example.toml`](config.example.toml) 建一份 `config.toml`,填入 Gmail 帳號、[應用程式密碼](https://support.google.com/accounts/answer/185833)、要讀的銀行與各家 PDF 密碼。放在執行指令的目錄,或使用者設定目錄(macOS `~/Library/Application Support/autobook/`、Windows `%APPDATA%\autobook\`)。
 3. 執行:
 
 ```sh
-DEPS="--with google-auth --with requests --with pyobjc-framework-Vision --with pyobjc-framework-Quartz"
-uv run --no-project $DEPS python main.py 2026-10-01 --dry-run   # 從指定日期回補,先看結果
-uv run --no-project $DEPS python main.py                        # 預設讀最近 40 天
-uv run --no-project $DEPS python networth.py 2026-11 --dry-run  # 填某個月的淨值表
-uv run --no-project $DEPS python overview.py --out snapshot.json  # 輸出總覽 JSON
+autobook run 2026-10-01 --dry-run   # 從指定日期的信開始,只印出結果不寫入
+autobook run                        # 預設讀最近 40 天的信
 ```
 
-每日排程:用 launchd 定時執行 `run_daily.sh`。
+預設寫進 `~/Documents/記帳.xlsx`。要寫進 Google 試算表:建立 Google Cloud 服務帳戶、開啟 Sheets API、金鑰存成 `service_account.json`,把試算表共用給該服務帳戶,再把設定的 `[output]` 改成 `google_sheet`。
+
+每天自動跑:macOS 用 launchd、Windows 用「工作排程器」定時執行 `autobook run`。
 
 ## 測試
 
 ```sh
-uv run --no-project --with pytest --with google-auth --with requests python -m pytest
+uv run --group dev pytest
 ```
 
-測試只測解析器與計算邏輯的純函式,不連 Gmail、Google Sheets,也不跑 OCR;帳單內容全是手寫的假資料,版面模仿 `pdftotext -layout` 的輸出。涵蓋:各家帳單的筆數與金額、國外交易手續費合併、折行明細、分期款標記、跨年日期、餘額驗算失敗、OCR 漏列時的對齊、去重 ID 的穩定性與 `#2` 規則、分類規則順序、信用卡占用額度驗算式。
+測試不連 Gmail、Google 試算表,也不跑 OCR;帳單內容全是手寫的假資料,版面模仿 `pdftotext -layout` 的輸出。涵蓋:各家帳單的筆數與金額、國外交易手續費合併、折行明細、分期款標記、跨年日期、餘額驗算失敗、OCR 漏列時的對齊、去重 ID 的穩定性與 `#2` 規則、分類規則順序與自訂分類、Excel 去重寫入與國泰帳單校正、設定檔檢查、信用卡占用額度驗算式。

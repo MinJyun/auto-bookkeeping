@@ -1,0 +1,43 @@
+# 複製成 config.toml 後填入(config.toml 含密碼,不要放進 git)。
+# 放在專案目錄,或使用者設定目錄:
+#   macOS   ~/Library/Application Support/autobook/config.toml
+#   Windows %APPDATA%\autobook\config.toml
+
+[gmail]
+user = "you@gmail.com"
+# Gmail 應用程式密碼(16 碼,Google 帳戶 → 安全性 → 兩步驟驗證 → 應用程式密碼)
+app_password = ""
+
+[output]
+# excel:寫進本機 Excel 檔,每年一個工作表
+type = "excel"
+path = "~/Documents/記帳.xlsx"
+# google_sheet:寫進 Google 試算表(要建服務帳戶並把試算表共用給它,見 README)
+# type = "google_sheet"
+# sheet_id = ""                          # 試算表網址 /d/ 後面那段
+# service_account = "service_account.json"
+
+# 要讀的銀行,不用的整段刪掉。pdf_password 是帳單 PDF 的開啟密碼(規則見銀行寄的帳單通知信)。
+# start(可省略):只記這天以後的交易,例如之前的帳已經記在別處。
+
+[banks.taishin_card]      # 台新信用卡帳單
+pdf_password = ""
+
+[banks.cathay_card]       # 國泰世華信用卡:消費彙整通知信先記,帳單出來後以帳單為主
+pdf_password = ""
+
+[banks.ctbc_card]         # 中國信託信用卡帳單(商店名稱用 OCR,目前只有 macOS 支援)
+pdf_password = ""
+
+[banks.ctbc_loan]         # 中國信託對帳單裡的房貸還款
+pdf_password = ""
+
+[banks.chb]               # 彰化銀行綜合對帳單:薪水、利息記收入,繳費記支出,網路轉帳不記
+pdf_password = ""
+# 例外:網路轉帳的備註是這些帳號時要記,值是 [類別, 備註]
+# [banks.chb.transfer_keep]
+# "12345678901234" = ["旅遊", "存旅遊基金"]
+
+# 自訂分類:商店名稱包含左邊的字就分到右邊的類別,比內建規則優先
+# [categories]
+# "健身" = "運動"
