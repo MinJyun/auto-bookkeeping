@@ -8,6 +8,7 @@ dependencies = [
     "openpyxl",
     "google-auth",
     "requests",
+    "tzdata; sys_platform == 'win32'",  # Windows 沒有內建時區資料庫,ZoneInfo("Asia/Taipei") 需要
     "pyobjc-framework-Vision; sys_platform == 'darwin'",
     "pyobjc-framework-Quartz; sys_platform == 'darwin'",
 ]

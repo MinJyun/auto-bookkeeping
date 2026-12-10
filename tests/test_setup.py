@@ -41,8 +41,9 @@ def test_init_rejects_bad_date():
 
 
 def test_launchd_plist():
-    plist = plistlib.loads(schedule.launchd_plist("/bin/autobook", Path("/cfg/config.toml"), 22, 5))
-    assert plist["ProgramArguments"] == ["/bin/autobook", "run", "--config", "/cfg/config.toml"]
+    cfg = Path("/cfg/config.toml")
+    plist = plistlib.loads(schedule.launchd_plist("/bin/autobook", cfg, 22, 5))
+    assert plist["ProgramArguments"] == ["/bin/autobook", "run", "--config", str(cfg)]
     assert plist["StartCalendarInterval"] == {"Hour": 22, "Minute": 5}
     assert "/opt/homebrew/bin" in plist["EnvironmentVariables"]["PATH"]  # 找得到 pdftotext
 
