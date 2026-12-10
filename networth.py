@@ -179,9 +179,13 @@ def collect(year, month, errors):
     ]:
         cur = one(name, statements(imap, sender, since, subject.format(y=year, m=month, roc=year - 1911), prefix, env[pw_key]))
         later = one(name, statements(imap, sender, nxt, subject.format(y=nxt.year, m=nxt.month, roc=nxt.year - 1911), prefix, env[pw_key]))
-        if not (cur and later):
+        if not cur:
             continue
         cur_total, _ = parse(cur)
+        if not later:  # 下月帳單還沒到:先用當月應繳估計,少了結帳日到月底的消費,下月帳單到了會覆蓋
+            print(f"{name}:下月帳單未到,已用額度先用當月應繳 {cur_total} 估計")
+            values[f"{col}已用額度"] = cur_total
+            continue
         next_total, next_lines = parse(later)
         if cur_total + sum(t["amount"] for t in next_lines) != next_total:
             errors.append(f"{name}:{cur_total} + 下月明細 {sum(t['amount'] for t in next_lines)} ≠ 下月應繳 {next_total},略過")
@@ -322,6 +326,10 @@ if __name__ == "__main__":
             print(f"{y}-{m:02d} 早於 {START[0]}-{START[1]:02d},不處理")
             sys.exit(0)
     errors = []
+    if not args and today.day <= 5:  # 月初幾天再重算前前個月:下月卡帳單可能月底後才寄到,把可用額度估計值換成準確值
+        prev = datetime.date(y, m, 1) - datetime.timedelta(days=1)
+        if (prev.year, prev.month) >= START:
+            write(*collect(prev.year, prev.month, errors), "--dry-run" in sys.argv)
     month_end, values = collect(y, m, errors)
     write(month_end, values, "--dry-run" in sys.argv)
     write_rebates(y, m, rebates(y, m, errors), errors, "--dry-run" in sys.argv)
