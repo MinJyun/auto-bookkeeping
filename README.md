@@ -39,7 +39,9 @@ autobook/run.py       去重、國泰通知信與帳單對帳
 autobook/store.py     Excel(openpyxl)或 Google 試算表
 
 autobook/config.py    讀 config.toml
-autobook/cli.py       autobook run 指令
+autobook/cli.py       autobook init / run / schedule 指令
+autobook/setup.py     問答式建立設定檔
+autobook/schedule.py  每日排程(launchd、工作排程器)
 networth.py           (作者自用)月底帳戶餘額與信用卡可用額度,寫入淨值表
 overview.py           (作者自用)讀記帳表、淨值表,輸出總覽 JSON
 run_daily.sh          (作者自用)launchd 每日依序跑記帳與淨值表
@@ -65,17 +67,17 @@ run_daily.sh          (作者自用)launchd 每日依序跑記帳與淨值表
 - Windows:`winget install oschwartz10612.Poppler`(或 `scoop install poppler`),確認 `pdftotext` 在 PATH 裡。中信卡帳單的商店名稱靠 macOS OCR,在 Windows 會留空、分類成「未分類」。
 
 1. 安裝:`uv tool install git+https://github.com/MinJyun/auto-bookkeeping`
-2. 設定:照 [`config.example.toml`](config.example.toml) 建一份 `config.toml`,填入 Gmail 帳號、[應用程式密碼](https://support.google.com/accounts/answer/185833)、要讀的銀行與各家 PDF 密碼。放在執行指令的目錄,或使用者設定目錄(macOS `~/Library/Application Support/autobook/`、Windows `%APPDATA%\autobook\`)。
-3. 執行:
+2. 設定:`autobook init`,依問答填 Gmail 帳號、[應用程式密碼](https://support.google.com/accounts/answer/185833)、要讀的銀行與各家 PDF 密碼,寫完會試登入 Gmail。設定檔存在使用者設定目錄(macOS `~/Library/Application Support/autobook/`、Windows `%APPDATA%\autobook\`),之後要改直接編輯,欄位說明見 [`config.example.toml`](config.example.toml)。
+3. 試跑:
 
 ```sh
 autobook run 2026-10-01 --dry-run   # 從指定日期的信開始,只印出結果不寫入
 autobook run                        # 預設讀最近 40 天的信
 ```
 
-預設寫進 `~/Documents/記帳.xlsx`。要寫進 Google 試算表:建立 Google Cloud 服務帳戶、開啟 Sheets API、金鑰存成 `service_account.json`,把試算表共用給該服務帳戶,再把設定的 `[output]` 改成 `google_sheet`。
+4. 每天自動跑:`autobook schedule`(預設 22:00,`--time 07:30` 改時間,`--remove` 取消)。macOS 用 launchd,電腦睡著錯過的會在醒來後補跑;Windows 用工作排程器。輸出寫在設定目錄的 `autobook.log`。錯過幾天也沒關係,每次都讀最近 40 天的信,已記過的不會重複寫入。
 
-每天自動跑:macOS 用 launchd、Windows 用「工作排程器」定時執行 `autobook run`。
+預設寫進 `~/Documents/記帳.xlsx`(執行時 Excel 檔不能開著)。要寫進 Google 試算表:建立 Google Cloud 服務帳戶、開啟 Sheets API、金鑰存成 `service_account.json`,把試算表共用給該服務帳戶,`autobook init` 時選 Google 試算表。
 
 ## 測試
 
@@ -83,4 +85,4 @@ autobook run                        # 預設讀最近 40 天的信
 uv run --group dev pytest
 ```
 
-測試不連 Gmail、Google 試算表,也不跑 OCR;帳單內容全是手寫的假資料,版面模仿 `pdftotext -layout` 的輸出。涵蓋:各家帳單的筆數與金額、國外交易手續費合併、折行明細、分期款標記、跨年日期、餘額驗算失敗、OCR 漏列時的對齊、去重 ID 的穩定性與 `#2` 規則、分類規則順序與自訂分類、Excel 去重寫入與國泰帳單校正、設定檔檢查、信用卡占用額度驗算式。
+測試不連 Gmail、Google 試算表,也不跑 OCR;帳單內容全是手寫的假資料,版面模仿 `pdftotext -layout` 的輸出。涵蓋:各家帳單的筆數與金額、國外交易手續費合併、折行明細、分期款標記、跨年日期、餘額驗算失敗、OCR 漏列時的對齊、去重 ID 的穩定性與 `#2` 規則、分類規則順序與自訂分類、Excel 去重寫入與國泰帳單校正、設定檔檢查、問答產生的設定檔能被正確讀回(含特殊字元密碼)、排程檔內容、信用卡占用額度驗算式。
