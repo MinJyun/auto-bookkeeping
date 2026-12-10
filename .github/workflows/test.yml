@@ -1,0 +1,32 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+
+      - name: 安裝 poppler(pdftotext)
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            macOS)   brew install poppler ;;
+            Linux)   sudo apt-get update && sudo apt-get install -y poppler-utils ;;
+            Windows) choco install poppler -y --no-progress
+                     echo "C:/ProgramData/chocolatey/bin" >> "$GITHUB_PATH" ;;
+          esac
+
+      - name: 測試
+        run: uv run --group dev pytest -v
+
+      - name: 指令可以執行
+        run: uv run autobook --help

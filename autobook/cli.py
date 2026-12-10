@@ -8,6 +8,8 @@ from autobook.run import run
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):  # 輸出導到檔案時 Windows 預設用 cp950,印 ⚠️ 會出錯
+        stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="autobook", description="從 Gmail 的帳單與對帳單自動記帳")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("run", help="讀信、解析、寫進記帳檔")

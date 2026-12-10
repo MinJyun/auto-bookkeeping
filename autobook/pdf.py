@@ -2,11 +2,13 @@
 import subprocess
 import tempfile
 from email.header import decode_header, make_header
+from pathlib import Path
 
 
 def pdf_text(pdf_path, password):
-    result = subprocess.run(["pdftotext", "-layout", "-upw", password, str(pdf_path), "-"],
-                            capture_output=True, text=True)
+    # 明確指定 UTF-8:Windows 預設用系統語系(cp950)解碼,中文會亂掉
+    result = subprocess.run(["pdftotext", "-layout", "-enc", "UTF-8", "-upw", password, str(pdf_path), "-"],
+                            capture_output=True, encoding="utf-8", errors="replace")
     if result.returncode:  # 不用 check=True:CalledProcessError 的訊息會印出整行指令,包含密碼
         raise RuntimeError(f"pdftotext 解不開 {pdf_path}:{result.stderr.strip()}")
     return result.stdout
@@ -24,11 +26,12 @@ def attachments(message, prefix):
 
 
 def with_temp_pdf(data, fn):
-    """把 PDF bytes 寫進暫存檔,呼叫 fn(路徑)。"""
-    with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
-        f.write(data)
-        f.flush()
-        return fn(f.name)
+    """把 PDF bytes 寫進暫存檔,呼叫 fn(路徑)。
+    檔案先關閉再交給 fn:Windows 上開著的暫存檔不能被 pdftotext 等其他程式讀取。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp, "statement.pdf")
+        path.write_bytes(data)
+        return fn(str(path))
 
 
 def pdf_attachments(message, password, prefix):
