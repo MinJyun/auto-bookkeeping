@@ -20,10 +20,14 @@ TASK = "autobook"
 
 
 def executable():
+    """排程要執行的 autobook。優先用正在執行的這個(剛安裝時 uv 的 bin 目錄常常還不在 PATH 裡)。"""
+    running = Path(sys.argv[0])
+    if running.stem == "autobook" and running.is_file():
+        return str(running.absolute())
     exe = shutil.which("autobook")
     if not exe:
         raise SystemExit("找不到 autobook 指令,請先用 uv tool install 安裝")
-    return str(Path(exe).resolve())
+    return str(Path(exe).absolute())
 
 
 def log_path():
