@@ -61,6 +61,8 @@ run_daily.sh          (作者自用)launchd 每日依序跑記帳與淨值表
 
 ## 安裝與執行
 
+> 不熟終端機的話,看一步一步的 [試用說明](docs/試用說明.md)。
+
 需要 [uv](https://docs.astral.sh/uv/) 與 poppler(提供 `pdftotext`、`pdftoppm`):
 
 - macOS:`brew install poppler`
