@@ -9,7 +9,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-BANKS = {"taishin_card", "cathay_card", "ctbc_card", "ctbc_loan", "chb"}
+BANKS = {"taishin_card", "cathay_card", "ctbc_card", "ctbc_loan", "chb", "einvoice"}
 
 
 def user_dir():

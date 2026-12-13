@@ -7,7 +7,7 @@ import datetime
 import hashlib
 from zoneinfo import ZoneInfo
 
-from autobook import categories, gmail
+from autobook import categories, einvoice, gmail
 from autobook.banks import cathay, cathay_bill, chb, ctbc, ctbc_card, taishin
 from autobook.pdf import attachments, pdf_attachments, with_temp_pdf
 
@@ -161,6 +161,38 @@ def chb_rows(ctx, bank):
     return rows
 
 
-# 設定檔的銀行名稱 → 讀取函式(國泰另外處理:通知信 + 帳單校正)
+# 發票存摺的店家分類 → 記帳類別(商店名稱分不出來時用)
+EINVOICE_CATEGORY = {"restaurant": "食物", "grocery": "消費", "transport": "交通"}
+
+
+def einvoice_rows(ctx, bank):
+    """電子發票。品項含設定 skip 裡的字就不記(例如停車費已經從 eTag 儲值記過)。
+    要和刷卡紀錄合併,run.reconcile_einvoice 另外處理。"""
+    expires = bank.get("expires")
+    if expires and datetime.date.fromisoformat(expires) - datetime.date.today() <= datetime.timedelta(days=14):
+        ctx.errors.append(f"發票存摺金鑰 {expires} 到期,請在 App 建新的金鑰並更新設定檔的 api_key 和 expires")
+    skip = bank.get("skip", [])
+    rows = []
+    try:
+        invoices = einvoice.fetch(bank["api_key"], ctx.since)
+    except (RuntimeError, OSError) as e:  # 金鑰過期、連不上:記錯誤,其他來源照常寫入
+        ctx.errors.append(f"發票存摺:{e}")
+        return []
+    for inv in invoices:
+        items = "、".join(i["name"] for i in inv["items"])
+        seller = inv["seller"]
+        merchant = seller["parent_name"] or seller["name"]
+        if any(word in f"{merchant} {items}" for word in skip):
+            continue
+        # 商店名稱 → 發票存摺的店家分類 → 品項。品項放最後:套餐裡的紅茶會讓整筆被分成飲品
+        category = ctx.classify(merchant)
+        if category == categories.UNCLASSIFIED:
+            category = EINVOICE_CATEGORY.get(seller["category"]) or ctx.classify(items)
+        rows.append([inv["invoice_datetime"][:10], round(float(inv["price"])), merchant, category, "發票",
+                     items, f"einvoice:{inv['invoice_number']}"])
+    return rows
+
+
+# 設定檔的銀行名稱 → 讀取函式(國泰、發票另外處理)
 SOURCES = {"taishin_card": taishin_card, "ctbc_loan": ctbc_loan, "ctbc_card": ctbc_card_rows, "chb": chb_rows}
 

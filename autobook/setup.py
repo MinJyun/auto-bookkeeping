@@ -15,6 +15,7 @@ BANK_NAMES = {  # 設定檔名稱 → 問答時顯示的說明(順序即問答�
     "ctbc_card": "中國信託信用卡帳單",
     "ctbc_loan": "中國信託對帳單裡的房貸還款",
     "chb": "彰化銀行綜合對帳單(薪水、利息、繳費)",
+    "einvoice": "電子發票(要有「發票存摺」App)",
 }
 
 
@@ -64,7 +65,15 @@ def collect(read=input, secret=getpass.getpass):
     for name, label in BANK_NAMES.items():
         if not yes(f"讀{label}?", read=read):
             continue
-        bank = {"pdf_password": ask_(f"  {label} PDF 密碼", hidden=True)}
+        if name == "einvoice":
+            print("  金鑰在發票存摺 App:個人設定 → 隱私與通知 → 我的金鑰")
+            bank = {"api_key": ask_("  發票存摺金鑰(inv_ 開頭)", hidden=True)}
+            expires = ask_("  金鑰到期日(YYYY-MM-DD,到期前會提醒,直接 Enter 跳過)")
+            if expires:
+                datetime.date.fromisoformat(expires)
+                bank["expires"] = expires
+        else:
+            bank = {"pdf_password": ask_(f"  {label} PDF 密碼", hidden=True)}
         start = ask_("  從哪天開始記(YYYY-MM-DD,之前的帳已經記在別處才要填,直接 Enter 跳過)")
         if start:
             datetime.date.fromisoformat(start)  # 格式錯就直接報錯,不寫進設定

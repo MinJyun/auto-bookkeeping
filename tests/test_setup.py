@@ -21,8 +21,9 @@ def test_init_writes_loadable_config(tmp_path):
         "n",                   # 國泰
         "y", "2026-10-27",     # 中信卡:讀,有起始日
         "n", "n",              # 中信房貸、彰銀
+        "y", "2027-06-01", "",  # 發票:讀,金鑰到期日,不設起始日
     ])
-    secret = scripted(["abcd efgh ijkl mnop", 'pw"with\\quote', "中信密碼"])  # 應用程式密碼、台新、中信
+    secret = scripted(["abcd efgh ijkl mnop", 'pw"with\\quote', "中信密碼", "inv_fake"])  # 應用程式密碼、台新、中信、發票
     cfg = setup.collect(read=read, secret=secret)
 
     file = tmp_path / "config.toml"
@@ -31,7 +32,8 @@ def test_init_writes_loadable_config(tmp_path):
     assert loaded["gmail"] == {"user": "me@example.com", "app_password": "abcdefghijklmnop"}  # 空白拿掉
     assert loaded["output"] == {"type": "excel", "path": "~/Documents/記帳.xlsx"}
     assert loaded["banks"] == {"taishin_card": {"pdf_password": 'pw"with\\quote'},  # 特殊字元照原樣
-                               "ctbc_card": {"pdf_password": "中信密碼", "start": "2026-10-27"}}
+                               "ctbc_card": {"pdf_password": "中信密碼", "start": "2026-10-27"},
+                               "einvoice": {"api_key": "inv_fake", "expires": "2027-06-01"}}
 
 
 def test_init_rejects_bad_date():
