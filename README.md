@@ -57,6 +57,7 @@ run_daily.sh          (作者自用)launchd 每日依序跑記帳與淨值表
 - **冪等寫入**:每筆交易有穩定 ID(`來源:日期 unix 秒:金額:入帳日+商店短雜湊`),寫入前比對 Sheet 既有 ID,重跑不會重複記。同一份帳單裡完全相同的兩筆(例如同天買兩張同價車票),第二筆起加 `#2`。
 - **通知信先記、帳單為準**:國泰的即時消費通知先寫入;月帳單出來後找回對應列(日期差 1 天內、國內同額、國外差 5% 內),把金額換成實際請款(含國外交易手續費),保留使用者手動改過的類別。
 - **發票和刷卡合併成一列**:同一筆消費會同時有發票和刷卡紀錄。金額相同、日期差 1 天內就合併,ID 欄接上兩邊的 ID。發票通常比帳單早到,先記成一列;帳單進來後併進那列,商店名稱、品項用發票的。發票存摺偶爾會重複回傳同一張發票,一律以發票號碼去重。
+- **發票依品項金額分類**:每個品項各自比對關鍵字,取金額最多的類別。便利商店只買一瓶綠茶算飲品,漢堡套餐附的紅茶不會讓整筆變飲品;「茶葉蛋」「烏龍麵」這類例外先比對。品項都分不出來才看店名。
 - **抽不出中文的 PDF 用 OCR 補**:中信 PDF 的中文是 Type 3 字型、沒有 Unicode 對照。日期、金額從文字層讀(準確),商店名稱用 macOS Vision OCR 讀頁面圖片,再依每列的日期對齊回去;OCR 漏列時往後找日期相符的列。因為 OCR 可能有錯字,這家的 ID 改用入帳日 + 卡號雜湊,不依賴商店名稱。
 - **信用卡可用額度的推算**:帳單只給結帳日的數字,但月底前已刷、尚未結帳的消費也占額度。月底已占用 = 當月應繳 + 下月帳單裡消費日 ≤ 月底的明細(含繳款),並以「當月應繳 + 下月全部明細 = 下月應繳」驗算,對不上就不填。
 - **不洩漏機密**:`pdftotext` 失敗時不用 `check=True`,避免例外訊息印出含 PDF 密碼的整行指令;密碼、帳號、試算表 ID 等個人設定都放 `config.toml`,不進版本控制。
@@ -72,7 +73,7 @@ run_daily.sh          (作者自用)launchd 每日依序跑記帳與淨值表
 - Windows:`winget install oschwartz10612.Poppler`(或 `scoop install poppler`),確認 `pdftotext` 在 PATH 裡。中信卡帳單的商店名稱靠 macOS OCR,在 Windows 會留空、分類成「未分類」。
 
 1. 安裝:`uv tool install git+https://github.com/MinJyun/auto-bookkeeping`
-2. 設定:`autobook init`,依問答填 Gmail 帳號、[應用程式密碼](https://support.google.com/accounts/answer/185833)、要讀的銀行與各家 PDF 密碼,寫完會試登入 Gmail。設定檔存在使用者設定目錄(macOS `~/Library/Application Support/autobook/`、Windows `%APPDATA%\autobook\`),之後要改直接編輯,欄位說明見 [`config.example.toml`](config.example.toml)。
+2. 設定:`autobook init`,依問答填 Gmail 帳號、[應用程式密碼](https://support.google.com/accounts/answer/185833)、要讀的銀行與各家 PDF 密碼(電子發票則是填發票存摺 App「個人設定 → 隱私與通知 → 我的金鑰」建立的金鑰,最長 180 天,到期前 14 天會提醒),寫完會試登入 Gmail。設定檔存在使用者設定目錄(macOS `~/Library/Application Support/autobook/`、Windows `%APPDATA%\autobook\`),之後要改直接編輯,欄位說明見 [`config.example.toml`](config.example.toml)。
 3. 試跑:
 
 ```sh
@@ -84,10 +85,30 @@ autobook run                        # 預設讀最近 40 天的信
 
 預設寫進 `~/Documents/記帳.xlsx`(執行時 Excel 檔不能開著)。要寫進 Google 試算表:建立 Google Cloud 服務帳戶、開啟 Sheets API、金鑰存成 `service_account.json`,把試算表共用給該服務帳戶,`autobook init` 時選 Google 試算表。
 
+## 記帳表格式與分類
+
+每年一個工作表,欄位是:日期、金額、商店、類別、來源、備註、ID。收入也記正數,靠類別「收入」區分;ID 用來去重,不要改。同一筆消費有兩個來源時(例如發票 + 信用卡),來源欄記成「發票+台新」,ID 欄放兩邊的 ID。
+
+類別依序判斷:
+
+1. 訂閱服務(Spotify、Apple 等)→ 3C;國外刷卡 → 旅遊
+2. 你在 `config.toml` 的 `[categories]` 自訂的關鍵字
+3. 內建關鍵字(`autobook/categories.py`),發票會先看品項
+4. 國泰通知信自帶的消費類別
+5. 都對不上 → 「未分類」,執行時以 ⚠️ 標出
+
+看到「未分類」或分錯的,直接在試算表改類別即可,之後重跑不會被蓋掉。同一家店常出現的話,加一條自訂規則,以後自動分:
+
+```toml
+[categories]
+"健身" = "運動"     # 商店名稱或發票品項含「健身」→ 運動
+"紅包" = "禮物"
+```
+
 ## 測試
 
 ```sh
 uv run --group dev pytest
 ```
 
-測試不連 Gmail、Google 試算表,也不跑 OCR;帳單內容全是手寫的假資料,版面模仿 `pdftotext -layout` 的輸出。涵蓋:各家帳單的筆數與金額、國外交易手續費合併、折行明細、分期款標記、跨年日期、餘額驗算失敗、OCR 漏列時的對齊、去重 ID 的穩定性與 `#2` 規則、分類規則順序與自訂分類、Excel 去重寫入與國泰帳單校正、發票期別換算與去重、發票和刷卡紀錄雙向合併、設定檔檢查、問答產生的設定檔能被正確讀回(含特殊字元密碼)、排程檔內容、信用卡占用額度驗算式。
+測試不連 Gmail、Google 試算表,也不跑 OCR;帳單內容全是手寫的假資料,版面模仿 `pdftotext -layout` 的輸出。涵蓋:各家帳單的筆數與金額、國外交易手續費合併、折行明細、分期款標記、跨年日期、餘額驗算失敗、OCR 漏列時的對齊、去重 ID 的穩定性與 `#2` 規則、分類規則順序與自訂分類、發票品項金額加權分類、Excel 去重寫入與國泰帳單校正、發票期別換算與去重、發票和刷卡紀錄雙向合併、設定檔檢查、問答產生的設定檔能被正確讀回(含特殊字元密碼)、排程檔內容、信用卡占用額度驗算式。
