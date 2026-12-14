@@ -9,7 +9,8 @@ from autobook.store import ExcelStore
 def fake_invoice(number, when, price, name, items, parent="", category="unknown"):
     return {"invoice_number": number, "invoice_datetime": f"{when} 12:00:00 +0800", "price": str(price),
             "seller": {"name": name, "parent_name": parent, "category": category},
-            "items": [{"name": i} for i in items]}
+            "items": [{"name": i, "total_price": "10.0000"} if isinstance(i, str)
+                      else {"name": i[0], "total_price": f"{i[1]}.0000"} for i in items]}
 
 
 def test_periods():
@@ -36,7 +37,7 @@ def test_fetch_dedupes_and_filters(monkeypatch):
 
 def test_einvoice_rows(monkeypatch):
     invoices = [
-        fake_invoice("AA00000001", "2026-10-02", 255, "測試食品股份有限公司", ["牛肉堡", "紅茶"], parent="測試漢堡",
+        fake_invoice("AA00000001", "2026-10-02", 255, "測試食品股份有限公司", [("牛肉堡", 215), ("紅茶", 40)], parent="測試漢堡",
                      category="restaurant"),
         fake_invoice("AA00000002", "2026-10-03", 60, "測試停車場", ["停車費"]),
         fake_invoice("AA00000003", "2026-10-04", 304, "某某有限公司", ["乾麵", "餛飩湯"]),
@@ -47,7 +48,7 @@ def test_einvoice_rows(monkeypatch):
     rows = sources.einvoice_rows(ctx, {"api_key": "k", "skip": ["停車"]})
     assert rows[0] == ["2026-10-02", 255, "測試漢堡", "食物", "發票", "牛肉堡、紅茶", "einvoice:AA00000001"]
     assert [r[6] for r in rows] == ["einvoice:AA00000001", "einvoice:AA00000003", "einvoice:AA00000004"]  # 停車費跳過
-    # 第一筆:店家分類 restaurant 優先於品項(不會因為紅茶變成飲品)
+    # 第一筆:紅茶只占一小部分,其他品項看店家分類 restaurant,整筆是食物
     assert rows[1][3] == "食物"  # 店家分類 unknown,用品項(麵)
     assert rows[2][3] == "食物"  # 品項分不出來,用店家分類
 
@@ -102,3 +103,14 @@ def test_dry_run_matches_pending_rows(tmp_path):
     assert added == [CARD]
     assert merge(store, [INVOICE2], no_invoice, invoice_onto, dry_run=True, pending=added) == []
     assert store.read("2026") == []
+
+
+def test_classify_items():
+    from autobook.categories import classify_items
+    assert classify_items([("每朝健康綠茶", 39)], "食物") == "飲品"  # 便利商店只買飲料
+    assert classify_items([("茶葉蛋", 20)], "食物") == "食物"
+    assert classify_items([("紅包袋", 15)], "食物", custom={"紅包": "禮物"}) == "禮物"
+    assert classify_items([("電費", 1503)], "未分類") == "居家"
+    assert classify_items([("某品項", 100), ("烏龍茶", 30)], "未分類") == "飲品"  # 分得出來的優先
+    assert classify_items([("日式炒烏龍麵", 200), ("冰紅茶", 40)], "食物") == "食物"
+    assert classify_items([("拿鐵", 120), ("折價券", -100)], "食物") == "飲品"

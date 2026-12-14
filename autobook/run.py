@@ -85,8 +85,9 @@ def onto_invoice(old, new):
 
 
 def invoice_onto(old, new):
-    """發票併進既有列:只補品項和 ID,其他保留(可能被使用者改過)。"""
-    return [old[0], old[1], old[2] or new[2], old[3], f"{old[4]}+發票",
+    """發票併進既有列:只補品項和 ID,其他保留(可能被使用者改過);原本未分類的改用發票的類別。"""
+    category = new[3] if old[3] == categories.UNCLASSIFIED else old[3]
+    return [old[0], old[1], old[2] or new[2], category, f"{old[4]}+發票",
             "; ".join(x for x in [old[5], f"發票 {new[5]}"] if x), " ".join(tokens(old) + tokens(new))]
 
 

@@ -108,7 +108,7 @@ def ctbc_loan(ctx, bank):
             if not loans:
                 ctx.errors.append(f"中信對帳單 {message['Date']}:找不到房貸列,格式可能變了")
             for loan in loans:
-                rows.append([loan["last_payment_date"], loan["last_payment_amount"], "中信房貸", "房貸", "中信",
+                rows.append([loan["last_payment_date"], loan["last_payment_amount"], "中信房貸", "居家", "中信",
                              f"貸款餘額 {loan['balance']}",
                              f"ctbc:{unix(loan['last_payment_date'])}:{loan['last_payment_amount']}"])
     return rows
@@ -161,13 +161,13 @@ def chb_rows(ctx, bank):
     return rows
 
 
-# 發票存摺的店家分類 → 記帳類別(商店名稱分不出來時用)
+# 發票存摺的店家分類 → 記帳類別(品項、商店名稱都分不出來時用)
 EINVOICE_CATEGORY = {"restaurant": "食物", "grocery": "消費", "transport": "交通"}
 
 
 def einvoice_rows(ctx, bank):
     """電子發票。品項含設定 skip 裡的字就不記(例如停車費已經從 eTag 儲值記過)。
-    要和刷卡紀錄合併,run.reconcile_einvoice 另外處理。"""
+    要和刷卡紀錄合併,run.merge 另外處理。"""
     expires = bank.get("expires")
     if expires and datetime.date.fromisoformat(expires) - datetime.date.today() <= datetime.timedelta(days=14):
         ctx.errors.append(f"發票存摺金鑰 {expires} 到期,請在 App 建新的金鑰並更新設定檔的 api_key 和 expires")
@@ -184,10 +184,12 @@ def einvoice_rows(ctx, bank):
         merchant = seller["parent_name"] or seller["name"]
         if any(word in f"{merchant} {items}" for word in skip):
             continue
-        # 商店名稱 → 發票存摺的店家分類 → 品項。品項放最後:套餐裡的紅茶會讓整筆被分成飲品
-        category = ctx.classify(merchant)
-        if category == categories.UNCLASSIFIED:
-            category = EINVOICE_CATEGORY.get(seller["category"]) or ctx.classify(items)
+        # 品項優先(便利商店買的可能是飲料或紅包袋),分不出來的品項看商店名稱、再看發票存摺的店家分類
+        fallback = ctx.classify(merchant)
+        if fallback == categories.UNCLASSIFIED:
+            fallback = EINVOICE_CATEGORY.get(seller["category"], categories.UNCLASSIFIED)
+        category = categories.classify_items([(i["name"], float(i.get("total_price") or 0)) for i in inv["items"]],
+                                             fallback, ctx.custom)
         rows.append([inv["invoice_datetime"][:10], round(float(inv["price"])), merchant, category, "發票",
                      items, f"einvoice:{inv['invoice_number']}"])
     return rows

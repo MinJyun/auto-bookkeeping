@@ -29,6 +29,16 @@ KEYWORDS = [  # 依序比對,先到先得:「美食商店街大全聯」要先�
     ("保費", "保費"),
 ]
 
+ITEM_KEYWORDS = [  # 發票品項用,比對完再比 KEYWORDS。「茶」「烏龍」會誤中食物,食物的例外放前面
+    ("茶葉蛋", "食物"), ("茶碗蒸", "食物"), ("茶香", "食物"), ("茶咖哩", "食物"), ("烏龍麵", "食物"),
+    ("飯", "食物"), ("蛋", "食物"), ("包子", "食物"), ("麵包", "食物"), ("湯", "食物"), ("小吃", "食物"),
+    ("水費", "居家"), ("電費", "居家"), ("瓦斯", "居家"),
+    ("停車", "交通"), ("汽油", "交通"),
+    ("茶", "飲品"), ("烏龍", "飲品"), ("咖啡", "飲品"), ("拿鐵", "飲品"), ("那堤", "飲品"), ("飲料", "飲品"),
+    ("氣泡", "飲品"), ("水得", "飲品"), ("蜂蜜水", "飲品"), ("天然水", "飲品"), ("礦泉水", "飲品"),
+    ("果汁", "飲品"), ("柳橙汁", "飲品"), ("優多", "飲品"), ("豆漿", "飲品"),
+]
+
 CATHAY = {
     "餐飲": "食物", "交通∕運輸": "交通", "加油站": "交通", "超市∕量販": "消費",
     "家電∕３Ｃ通訊": "3C", "旅遊": "旅遊", "保險": "保費",
@@ -50,3 +60,19 @@ def classify(merchant, foreign=False, bank_category="", custom=None):
         if normalize(keyword) in name:
             return category
     return CATHAY.get(bank_category, UNCLASSIFIED)
+
+
+def classify_items(items, fallback, custom=None):
+    """發票:每個品項各自分類,分不出來的算 fallback(依商店判斷的類別),取金額最多的類別。
+    例如漢堡套餐裡的紅茶不會讓整筆變飲品;便利商店只買一瓶綠茶就是飲品。items:[(品名, 金額)]。"""
+    totals = {}
+    for name, amount in items:
+        text = normalize(name)
+        category = next((c for k, c in [*(custom or {}).items(), *ITEM_KEYWORDS, *KEYWORDS] if normalize(k) in text), fallback)
+        totals[category] = totals.get(category, 0) + max(amount, 0)  # 折價券是負的,不算
+    if not totals:
+        return fallback
+    best = max(totals, key=totals.get)
+    if best == UNCLASSIFIED and len(totals) > 1:  # 分得出來的品項優先
+        best = max((c for c in totals if c != UNCLASSIFIED), key=totals.get)
+    return best
