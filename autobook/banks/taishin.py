@@ -10,7 +10,9 @@ from autobook.pdf import pdf_text, roc_to_iso
 
 DATE_LINE = re.compile(r"^\s*(\d{3}/\d{2}/\d{2})\s+(\d{3}/\d{2}/\d{2})\s+(.*)$")
 AMOUNT = re.compile(r"^(-?[\d,]+)(?: \d{4})?$")  # 金額,後面可能黏著外幣折算日
-PAYMENT = "扣繳台新信用卡款"
+AMOUNT_HEAD = re.compile(r"^(-?[\d,]+)(?: \d{4})?(?:\s+(\S.*))?$")  # 金額開頭,後面可能黏著折算日、消費地、幣別
+# 繳卡費那列的名稱:自動轉帳扣繳,或自己在 Richart Life 繳款
+PAYMENTS = ("扣繳台新信用卡款", "Richart Life繳款")
 FEE = "國外交易服務費"
 
 
@@ -23,7 +25,8 @@ def parse(text, keep_payments=False):
     head = ""           # 折行明細的上半段,等待下一個日期列
     waiting_tail = False  # 上一筆是折行明細,下一個非日期列是它的下半段
     for line in text.splitlines():
-        if "消費日" in line and "入帳起息日" in line:
+        # 有的月份「入帳起息日」被折成兩行,所以也認「新臺幣金額」
+        if "消費日" in line and ("入帳起息日" in line or "新臺幣金額" in line):
             in_table = True
             continue
         if not in_table or not line.strip():
@@ -49,8 +52,10 @@ def parse(text, keep_payments=False):
             waiting_tail = False
         head = ""
 
-        amount = int(AMOUNT.match(rest[0]).group(1).replace(",", ""))
-        extra = rest[1:]  # 可能是 [消費地] 或 [消費地, 幣別, 外幣金額]
+        # 商店名稱很長時欄位間只剩一個空白,「金額 [折算日] 消費地 幣別」會黏在同一欄,先拆開
+        m_amt = AMOUNT_HEAD.match(rest[0])
+        amount = int(m_amt.group(1).replace(",", ""))
+        extra = (m_amt.group(2) or "").split() + rest[1:]  # 可能是 [消費地] 或 [消費地, 幣別, 外幣金額]
         rows.append({
             "date": roc_to_iso(m.group(1)),
             "post_date": roc_to_iso(m.group(2)),
@@ -62,7 +67,7 @@ def parse(text, keep_payments=False):
         })
 
     if not keep_payments:
-        rows = [r for r in rows if PAYMENT not in r["merchant"]]
+        rows = [r for r in rows if not any(p in r["merchant"] for p in PAYMENTS)]
     return merge_fees(rows), statement_total
 
 
