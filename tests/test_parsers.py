@@ -34,6 +34,51 @@ def test_taishin_keep_payments():
     assert [r["amount"] for r in rows if "扣繳" in r["merchant"]] == [-2000]
 
 
+def test_taishin_richart_payment_is_not_spending():
+    """用 Richart Life 繳卡費時,繳款列名稱不同,也不能算成消費。"""
+    text = """\
+台新信用卡帳單
++本期新增款項                  120
+消費日      入帳起息日   消費明細                       新臺幣金額   消費地   幣別   外幣金額
+115/10/01   115/10/03   測試早餐店                       120         TW
+115/10/05   115/10/05   Richart Life繳款              -2,000
+【注意事項】
+"""
+    rows, total = taishin.parse(text)
+    assert [r["amount"] for r in rows] == [120] and sum(r["amount"] for r in rows) == total
+    kept, _ = taishin.parse(text, keep_payments=True)
+    assert [r["amount"] for r in kept] == [120, -2000]
+
+
+def test_taishin_long_merchant_squeezes_columns():
+    """商店名稱很長時,金額、折算日、消費地、幣別黏在同一欄,要拆開。"""
+    text = """\
+台新信用卡帳單
++本期新增款項                1,234
+消費日      入帳起息日   消費明細                       新臺幣金額   消費地   幣別   外幣金額
+115/10/01   115/10/03   LONG FAKE SHOP NAME TOKYO          1,234 1003 JP JPY   5,000.00
+【注意事項】
+"""
+    (row,), total = taishin.parse(text)
+    assert (row["amount"], row["country"], row["currency"], row["foreign_amount"]) == (1234, "JP", "JPY", "5,000.00")
+    assert row["merchant"] == "LONG FAKE SHOP NAME TOKYO" and total == 1234
+
+
+def test_taishin_header_split_across_lines():
+    """有的月份「入帳起息日」被折成兩行,表頭還是要認得。"""
+    text = """\
+台新信用卡帳單
++本期新增款項                  120
+          入帳起息
+消費日                消費明細                            新臺幣金額 外幣折算日 消費地 幣 別      外幣金額
+             日
+115/10/01   115/10/03   測試早餐店                       120         TW
+【注意事項】
+"""
+    rows, total = taishin.parse(text)
+    assert [r["amount"] for r in rows] == [120] == [total]
+
+
 CATHAY_BILL = """\
 國泰世華銀行 信用卡帳單 115年10月
 正卡本期消費        1,815
@@ -52,6 +97,34 @@ def test_cathay_bill_parse():
     assert by_name["測試保險 03/12"]["installment"] is True
     assert by_name["測試餐廳"]["installment"] is False
     assert len(rows) == 3  # 手續費已併掉
+
+
+def test_cathay_bill_foreign_refund():
+    """國外退款的外幣金額也是負數,不能整列漏掉。"""
+    text = """\
+國泰世華銀行 信用卡帳單 115年10月
+正卡本期消費          230
+10/01  10/03  測試餐廳                         300  1234  TW
+10/10  10/12  EXAMPLE REFUND                   -70  1234  US  USD  -2.30  10/11
+"""
+    rows, total, parsed_total = cathay_bill.parse(text)
+    assert total == parsed_total == 230
+    refund = next(r for r in rows if r["merchant"] == "EXAMPLE REFUND")
+    assert refund["amount"] == -70 and refund["foreign_amount"] == "-2.30"
+
+
+def test_cathay_bill_no_spending():
+    """當月沒消費時帳單沒有「正卡本期消費」這一行,不能當掉。"""
+    text = "國泰世華銀行 信用卡帳單 115年02月\n您本月消費明細如下:\n本期應繳總額        -100\n"
+    rows, total, parsed_total = cathay_bill.parse(text)
+    assert rows == [] and total == parsed_total == 0
+
+
+def test_cathay_bill_missing_total_with_rows_mismatches():
+    """有明細卻找不到合計時,驗算要對不上(整份略過),不能默默當成 0 收下。"""
+    text = "國泰世華銀行 信用卡帳單 115年02月\n02/01  02/03  測試餐廳                         300  1234  TW\n"
+    rows, total, parsed_total = cathay_bill.parse(text)
+    assert total == 0 and parsed_total == 300
 
 
 def test_cathay_bill_year_rollover():

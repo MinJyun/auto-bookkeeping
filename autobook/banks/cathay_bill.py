@@ -15,7 +15,7 @@ from autobook.pdf import pdf_text
 
 LINE = re.compile(
     r"^\s*(\d{2}/\d{2})\s+(\d{2}/\d{2})\s+(.+?)\s{2,}(-?[\d,]+)\s+\d{4}(?:\s+\d{4})?"
-    r"(?:\s+([A-Z]{2}))?(?:\s+([A-Z]{3}))?(?:\s+([\d,.]+)\s+\d{2}/\d{2})?\s*$"
+    r"(?:\s+([A-Z]{2}))?(?:\s+([A-Z]{3}))?(?:\s+(-?[\d,.]+)\s+\d{2}/\d{2})?\s*$"
 )
 FEE = re.compile(r"^國外交易手續費\s*-(\S+)")
 INSTALLMENT = re.compile(r"\s\d{2}/\d{2}$")
@@ -31,7 +31,9 @@ def parse(text):
     """回傳 (交易列表, 帳單上的正卡本期消費)。"""
     head = re.search(r"信用卡帳單\s*(\d+)年(\d+)月", text)
     bill_year, bill_month = int(head.group(1)) + 1911, int(head.group(2))
-    total = int(re.search(r"正卡本期消費\s+(-?[\d,]+)", text).group(1).replace(",", ""))
+    # 當月沒有消費時帳單不印「正卡本期消費」這一行,視為 0;若其實有明細,驗算會對不上而整份略過
+    m = re.search(r"正卡本期消費\s+(-?[\d,]+)", text)
+    total = int(m.group(1).replace(",", "")) if m else 0
 
     lines, fees = [], []
     for m in map(LINE.match, text.splitlines()):
