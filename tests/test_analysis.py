@@ -39,6 +39,8 @@ def test_layout_formulas():
     assert '"<>收入"' in cells[(9, 4)]
     assert cells[(21, 0)] == "合計" and cells[(21, 1)] == "=SUM(B10:B21)"
     assert cells[(3, 1)] == "=E22" and cells[(4, 4)] == "=G22"
+    assert cells[(4, 1)] == "=IFERROR(B4/H6,0)" and cells[(3, 7)] == "=IFERROR(E4/H6,0)"
+    assert cells[(5, 7)] == '=COUNTIF(E10:E21,"<>0")'  # 有支出的月份數
     assert [cells[(r, 0)] for r in (25, 26, 27)] == ["食物", "交通", "其他"]  # 各類別全年
     assert cells[(25, 1)] == "=B22" and cells[(27, 1)] == "=D22"
     assert cells[(25, 2)] == "=IFERROR(B26/SUM($B$26:$B$28),0)"

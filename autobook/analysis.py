@@ -55,7 +55,8 @@ def col(i):
 
 
 def layout(year, cols):
-    """回傳 {"cells": {(列, 欄): 值或公式}, "formats": [(列起, 列迄, 欄起, 欄迄, 種類)], "charts": [...]}。
+    """月平均都除以「有支出的月份數」,收入還沒入帳的月份也算在內,三個平均才對得起來。
+    回傳 {"cells": {(列, 欄): 值或公式}, "formats": [(列起, 列迄, 欄起, 欄迄, 種類)], "charts": [...]}。
     列、欄都從 0 起算,範圍含頭不含尾。"""
     src = f"'{year}'"
     a, b, d, h = (f"{src}!${c}:${c}" for c in "ABDH")
@@ -75,8 +76,10 @@ def layout(year, cols):
                 "「自付」欄(H)有填的列用自付金額,沒填的用原金額。沒有獨立欄位的類別算在「其他」。",
         (3, 0): "全年總支出", (3, 1): f"={col(total_c)}{sum_row}",
         (3, 3): "全年收入", (3, 4): f"={col(income_c)}{sum_row}",
-        (4, 0): "月平均(有資料的月份)",
-        (4, 1): f"=IFERROR(B4/COUNTIF({col(total_c)}{first}:{col(total_c)}{last},\"<>0\"),0)",
+        (4, 0): "月平均支出", (4, 1): "=IFERROR(B4/H6,0)",
+        (3, 6): "月平均收入", (3, 7): "=IFERROR(E4/H6,0)",
+        (4, 6): "月平均結餘", (4, 7): "=IFERROR(E5/H6,0)",
+        (5, 6): "有資料的月份", (5, 7): f"=COUNTIF({col(total_c)}{first}:{col(total_c)}{last},\"<>0\")",
         (4, 3): "全年結餘", (4, 4): f"={col(balance_c)}{sum_row}",
         (5, 0): "交易筆數", (5, 1): f"=COUNTIFS({a},\"<>\",{d},\"<>{INCOME}\")-1",  # 扣掉標題列
         (5, 3): "儲蓄率", (5, 4): "=IFERROR(E5/E4,0)",
@@ -116,8 +119,8 @@ def layout(year, cols):
     months = (8, sum_row - 1)  # 0-based,含標題列
     formats = [
         (0, 1, 0, 1, "title"),
-        (3, 6, 0, 1, "bold"), (3, 6, 3, 4, "bold"),
-        (3, 5, 1, 2, "int"), (5, 6, 1, 2, "int"), (3, 5, 4, 5, "int"), (5, 6, 4, 5, "pct"),
+        (3, 6, 0, 1, "bold"), (3, 6, 3, 4, "bold"), (3, 6, 6, 7, "bold"),
+        (3, 6, 1, 2, "int"), (3, 5, 4, 5, "int"), (5, 6, 4, 5, "pct"), (3, 6, 7, 8, "int"),
         (7, 8, 0, 1, "bold"), (top, top + 1, 0, 1, "bold"),
         (8, 9, 0, width, "header"), (top + 1, top + 2, 0, 3, "header"),
         (9, sum_row - 1, 0, 1, "month"),
