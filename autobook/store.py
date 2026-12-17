@@ -8,6 +8,9 @@ import datetime
 from autobook import config
 
 HEADER = ["日期", "金額", "商店", "類別", "來源", "備註", "ID"]
+SHEET_HEADER = [*HEADER, "自付"]  # 自付:代墊或有補助時手動填自己實際負擔的金額,分析頁會用它
+HEADER_COLOR = "E8EFF9"  # 分析頁標題列底色
+NUMBER_FORMATS = {"int": ("NUMBER", "#,##0"), "pct": ("PERCENT", "0.0%"), "month": ("DATE", "yyyy-mm")}
 
 
 def serial_to_iso(serial):
@@ -44,7 +47,7 @@ class ExcelStore:
             self.book = openpyxl.Workbook()
             self.book.remove(self.book.active)
 
-    def years(self):
+    def sheets(self):
         return set(self.book.sheetnames)
 
     def read(self, year):
@@ -55,7 +58,7 @@ class ExcelStore:
 
     def append(self, year, rows):
         if year not in self.book.sheetnames:
-            self.book.create_sheet(year).append(HEADER)
+            self.book.create_sheet(year).append(SHEET_HEADER)
         sheet = self.book[year]
         for row in rows:
             sheet.append(self.cells(row))
@@ -66,6 +69,57 @@ class ExcelStore:
         for year, i, row in updates:
             for col, v in enumerate(self.cells(row), start=1):
                 self.book[year].cell(i, col, v)
+
+    def remove_sheet(self, name):
+        self.book.remove(self.book[name])
+
+    def add_analysis(self, name, lay):
+        """把 analysis.layout() 的版面畫成工作表。公式在 Excel 開檔時才計算。"""
+        from autobook.analysis import col
+        from openpyxl.chart import BarChart, LineChart, PieChart, Reference
+        from openpyxl.styles import Font, PatternFill
+        ws = self.book.create_sheet(name)
+        for (r, c), v in lay["cells"].items():
+            ws.cell(r + 1, c + 1, v)
+        for r0, r1, c0, c1, kind in lay["formats"]:
+            for r in range(r0, r1):
+                for c in range(c0, c1):
+                    cell = ws.cell(r + 1, c + 1)
+                    if kind == "title":
+                        cell.font = Font(bold=True, size=16)
+                    elif kind in ("bold", "header"):
+                        cell.font = Font(bold=True)
+                        if kind == "header":
+                            cell.fill = PatternFill("solid", fgColor=HEADER_COLOR)
+                    else:
+                        cell.number_format = NUMBER_FORMATS[kind][1]
+        ws.column_dimensions["A"].width = 20
+
+        def ref(c, r0, r1):
+            return Reference(ws, min_col=c + 1, min_row=r0 + 1, max_row=r1)
+
+        for spec in lay["charts"]:
+            r0, r1 = spec["rows"]
+            if spec["kind"] == "pie":
+                chart = PieChart()
+            else:
+                chart = BarChart()
+                chart.type = "col"
+                if spec["kind"] == "stacked":
+                    chart.grouping, chart.overlap = "stacked", 100
+            for c in spec["series"]:
+                chart.add_data(ref(c, r0, r1), titles_from_data=True)
+            if spec.get("line"):
+                line = LineChart()
+                for c in spec["line"]:
+                    line.add_data(ref(c, r0, r1), titles_from_data=True)
+                line.set_categories(ref(spec["domain"], r0 + 1, r1))
+                chart += line
+            chart.set_categories(ref(spec["domain"], r0 + 1, r1))
+            chart.title = spec["title"]
+            chart.width, chart.height = (px / 38 for px in spec["size"])  # 公分
+            row, column = spec["anchor"]
+            ws.add_chart(chart, f"{col(column)}{row + 1}")
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,7 +141,7 @@ class GoogleSheetStore:
         self.session = AuthorizedSession(Credentials.from_service_account_file(
             str(service_account), scopes=["https://www.googleapis.com/auth/spreadsheets"]))
 
-    def years(self):
+    def sheets(self):
         resp = self.session.get(self.api, params={"fields": "sheets.properties.title"})
         resp.raise_for_status()
         return {s["properties"]["title"] for s in resp.json()["sheets"]}
@@ -99,17 +153,80 @@ class GoogleSheetStore:
         return [normalize(r) for r in resp.json().get("values", [])]
 
     def append(self, year, rows):
-        if year not in self.years():
+        if year not in self.sheets():
             self.session.post(f"{self.api}:batchUpdate", json={"requests": [{"addSheet": {"properties": {"title": year}}}]}
                               ).raise_for_status()
-            rows = [HEADER] + rows
+            rows = [SHEET_HEADER] + rows
         self.session.post(f"{self.api}/values/{year}!A:G:append",
                           params={"valueInputOption": "USER_ENTERED", "insertDataOption": "INSERT_ROWS"},
-                          json={"values": [self.cells(r) if r is not HEADER else r for r in rows]}).raise_for_status()
+                          json={"values": [self.cells(r) if r is not SHEET_HEADER else r for r in rows]}
+                          ).raise_for_status()
 
     def update(self, updates):
         self.session.post(f"{self.api}/values:batchUpdate", json={"valueInputOption": "USER_ENTERED", "data": [
             {"range": f"{year}!A{i}:G{i}", "values": [self.cells(row)]} for year, i, row in updates]}).raise_for_status()
+
+    def remove_sheet(self, name):
+        resp = self.session.get(self.api, params={"fields": "sheets.properties(title,sheetId)"})
+        resp.raise_for_status()
+        sheet_id = next(s["properties"]["sheetId"] for s in resp.json()["sheets"] if s["properties"]["title"] == name)
+        self.session.post(f"{self.api}:batchUpdate", json={"requests": [{"deleteSheet": {"sheetId": sheet_id}}]}
+                          ).raise_for_status()
+
+    def add_analysis(self, name, lay):
+        """把 analysis.layout() 的版面畫成工作表(公式、格式、圖表)。"""
+        resp = self.session.post(f"{self.api}:batchUpdate", json={"requests": [{"addSheet": {"properties": {
+            "title": name, "gridProperties": {"columnCount": max(26, lay["width"])}}}}]})
+        resp.raise_for_status()
+        sheet_id = resp.json()["replies"][0]["addSheet"]["properties"]["sheetId"]
+        height = max(r for r, _ in lay["cells"]) + 1
+        grid = [[""] * lay["width"] for _ in range(height)]
+        for (r, c), v in lay["cells"].items():
+            grid[r][c] = v if str(v).startswith("=") else f"'{v}"  # 類別名稱一律當文字
+        self.session.put(f"{self.api}/values/'{name}'!A1", params={"valueInputOption": "USER_ENTERED"},
+                         json={"values": grid}).raise_for_status()
+
+        def grid_range(r0, r1, c0, c1):
+            return {"sheetId": sheet_id, "startRowIndex": r0, "endRowIndex": r1,
+                    "startColumnIndex": c0, "endColumnIndex": c1}
+
+        styles = {
+            "title": ({"textFormat": {"bold": True, "fontSize": 16}}, "userEnteredFormat.textFormat"),
+            "bold": ({"textFormat": {"bold": True}}, "userEnteredFormat.textFormat.bold"),
+            "header": ({"textFormat": {"bold": True}, "backgroundColor": {
+                k: int(HEADER_COLOR[i:i + 2], 16) / 255 for k, i in (("red", 0), ("green", 2), ("blue", 4))}},
+                "userEnteredFormat(textFormat.bold,backgroundColor)"),
+            **{k: ({"numberFormat": {"type": t, "pattern": p}}, "userEnteredFormat.numberFormat")
+               for k, (t, p) in NUMBER_FORMATS.items()},
+        }
+        requests = [{"repeatCell": {"range": grid_range(*f[:4]), "cell": {"userEnteredFormat": styles[f[4]][0]},
+                                    "fields": styles[f[4]][1]}} for f in lay["formats"]]
+        requests.append({"updateDimensionProperties": {"range": {"sheetId": sheet_id, "dimension": "COLUMNS",
+                         "startIndex": 0, "endIndex": 1}, "properties": {"pixelSize": 160}, "fields": "pixelSize"}})
+        for spec in lay["charts"]:
+            r0, r1 = spec["rows"]
+
+            def source(c):
+                return {"sourceRange": {"sources": [grid_range(r0, r1, c, c + 1)]}}
+
+            if spec["kind"] == "pie":
+                chart = {"pieChart": {"legendPosition": "RIGHT_LEGEND", "domain": source(spec["domain"]),
+                                      "series": source(spec["series"][0])}}
+            else:
+                series = [{"series": source(c), "targetAxis": "LEFT_AXIS", "type": "COLUMN"} for c in spec["series"]]
+                series += [{"series": source(c), "targetAxis": "LEFT_AXIS", "type": "LINE"} for c in spec.get("line", [])]
+                chart = {"basicChart": {
+                    "chartType": "COMBO" if spec.get("line") else "COLUMN", "headerCount": 1,
+                    "legendPosition": "RIGHT_LEGEND" if spec["kind"] == "stacked" else "BOTTOM_LEGEND",
+                    "axis": [{"position": "BOTTOM_AXIS", "title": "月份"}, {"position": "LEFT_AXIS", "title": "金額"}],
+                    "domains": [{"domain": source(spec["domain"])}], "series": series,
+                    **({"stackedType": "STACKED"} if spec["kind"] == "stacked" else {})}}
+            row, column = spec["anchor"]
+            width, height = spec["size"]
+            requests.append({"addChart": {"chart": {"spec": {"title": spec["title"], **chart}, "position": {
+                "overlayPosition": {"anchorCell": {"sheetId": sheet_id, "rowIndex": row, "columnIndex": column},
+                                    "widthPixels": width, "heightPixels": height}}}}})
+        self.session.post(f"{self.api}:batchUpdate", json={"requests": requests}).raise_for_status()
 
     def save(self):
         pass

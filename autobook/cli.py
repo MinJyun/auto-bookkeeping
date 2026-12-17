@@ -1,9 +1,10 @@
-"""命令列入口:autobook init | run | schedule,用 autobook <指令> -h 看參數。"""
+"""命令列入口:autobook init | run | schedule | analysis,用 autobook <指令> -h 看參數。"""
 import argparse
 import datetime
 import sys
 
-from autobook import config, schedule, setup
+from autobook import analysis, config, schedule, setup
+from autobook.store import open_store
 from autobook.run import run
 
 
@@ -24,6 +25,9 @@ def main(argv=None):
     p.add_argument("--remove", action="store_true", help="取消每日排程")
     p.add_argument("--dry-run", action="store_true", help="只印出會建立的排程,不安裝")
     p.add_argument("--config", help="排程要用的設定檔,預設同 run 的找法")
+    p = sub.add_parser("analysis", help="重建分析頁(類別欄位有變、或分析頁被改亂時用)")
+    p.add_argument("years", nargs="*", help="要重建的年份,預設今年")
+    p.add_argument("--config", help="設定檔路徑,預設同 run 的找法")
     args = parser.parse_args(argv)
 
     if args.command == "init":
@@ -39,6 +43,16 @@ def main(argv=None):
         return
 
     cfg = config.load(args.config)
+    if args.command == "analysis":
+        store = open_store(cfg)
+        years = args.years or [str(datetime.date.today().year)]
+        made = analysis.ensure(store, cfg, years, rebuild=True)
+        store.save()
+        for name in made:
+            print(f"已重建 {name}")
+        for year in sorted(set(years) - {n[:4] for n in made}):
+            print(f"沒有 {year} 的記帳表,略過")
+        return
     since = args.since or datetime.date.today() - datetime.timedelta(days=40)
     errors = run(cfg, since, args.dry_run)
     for e in errors:

@@ -59,3 +59,10 @@ api_key = ""
 # 自訂分類:商店名稱或發票品項包含左邊的字就分到右邊的類別,比內建規則優先
 # [categories]
 # "健身" = "運動"
+
+# 分析頁(每年一張「年份分析」,autobook analysis 可重建)
+# [analysis]
+# enabled = false              # 不要自動建分析頁
+# categories = ["食物", "交通"]  # 自訂類別欄位與順序,預設依今年花費自動排
+# [analysis.merge]
+# "飲品" = "食物"                # 飲品併進食物那欄
