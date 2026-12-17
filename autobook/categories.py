@@ -47,9 +47,6 @@ CATHAY = {
     "家電∕３Ｃ通訊": "3C", "旅遊": "旅遊", "保險": "保費",
 }
 
-# 內建規則會分出的所有類別,分析頁用來預留欄位
-ALL = list(dict.fromkeys(["3C", "旅遊", *(c for _, c in KEYWORDS), *(c for _, c in ITEM_KEYWORDS), *CATHAY.values()]))
-
 
 def normalize(text):
     return unicodedata.normalize("NFKC", text).upper()  # 全形轉半形,例如「ＫＦＣ」→「KFC」

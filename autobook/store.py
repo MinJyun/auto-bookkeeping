@@ -73,6 +73,10 @@ class ExcelStore:
     def remove_sheet(self, name):
         self.book.remove(self.book[name])
 
+    def row(self, name, i):
+        """工作表第 i 列(1 起算)的值。"""
+        return [v for v in next(self.book[name].iter_rows(min_row=i, max_row=i, values_only=True)) if v is not None]
+
     def add_analysis(self, name, lay):
         """把 analysis.layout() 的版面畫成工作表。公式在 Excel 開檔時才計算。"""
         from autobook.analysis import col
@@ -165,6 +169,11 @@ class GoogleSheetStore:
     def update(self, updates):
         self.session.post(f"{self.api}/values:batchUpdate", json={"valueInputOption": "USER_ENTERED", "data": [
             {"range": f"{year}!A{i}:G{i}", "values": [self.cells(row)]} for year, i, row in updates]}).raise_for_status()
+
+    def row(self, name, i):
+        resp = self.session.get(f"{self.api}/values/'{name}'!{i}:{i}")
+        resp.raise_for_status()
+        return (resp.json().get("values") or [[]])[0]
 
     def remove_sheet(self, name):
         resp = self.session.get(self.api, params={"fields": "sheets.properties(title,sheetId)"})

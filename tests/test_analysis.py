@@ -12,16 +12,13 @@ ROWS = [
 
 
 def test_columns_order_and_merge():
-    cols = analysis.columns({"categories": {"測試": "網購"}}, ROWS)
-    names = [n for n, _ in cols]
-    assert names[:3] == ["網購", "食物", "飲品"]  # 今年花最多的在前
-    assert "收入" not in names and "其他" not in names
-    assert names[-1] == categories.UNCLASSIFIED
-    assert set(categories.ALL) <= set(names)  # 還沒出現的內建類別也先留欄位
+    rows = ROWS + [["2026-01-08", 30, "某店", categories.UNCLASSIFIED, "台新", "", "t:4"],
+                   ["2026-01-09", 5000, "某店", "其他", "台新", "", "t:5"]]
+    cols = analysis.columns({}, rows)
+    assert [n for n, _ in cols] == ["網購", "食物", "飲品", categories.UNCLASSIFIED]  # 只列出現過的,花最多的在前
 
     cols = analysis.columns({"analysis": {"merge": {"飲品": "食物"}}}, ROWS)
-    assert ("食物", ["食物", "飲品"]) in cols
-    assert "飲品" not in [n for n, _ in cols]
+    assert cols == [("網購", ["網購"]), ("食物", ["食物", "飲品"])]
 
     cols = analysis.columns({"analysis": {"categories": ["食物", "交通"]}}, ROWS)
     assert cols == [("食物", ["食物"]), ("交通", ["交通"])]  # 照設定,不自動加未分類
@@ -65,7 +62,11 @@ def test_excel_creates_analysis_once(tmp_path):
     assert sheet["B9"].value == "網購"
     assert sheet["A10"].number_format == "yyyy-mm"
     assert len(sheet._charts) == 3
-    assert analysis.ensure(store, {}, {"2026"}) == []  # 已經有了就不動
+    assert analysis.ensure(store, {}, {"2026"}) == []  # 已經有了、類別沒變就不動
+    write_rows(store, [["2026-02-01", 80, "測試公車", "交通", "台新", "", "t:9"]], dry_run=False)
+    assert analysis.ensure(store, {}, {"2026"}) == ["2026分析"]  # 出現新類別:重建補上欄位
+    assert "交通" in store.row("2026分析", analysis.HEADER_ROW)
+    sheet = store.book["2026分析"]
     sheet["A2"] = "使用者改過"
     assert analysis.ensure(store, {}, {"2026"}, rebuild=True) == ["2026分析"]
     assert store.book["2026分析"]["A2"].value != "使用者改過"

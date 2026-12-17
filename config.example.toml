@@ -63,6 +63,6 @@ api_key = ""
 # 分析頁(每年一張「年份分析」,autobook analysis 可重建)
 # [analysis]
 # enabled = false              # 不要自動建分析頁
-# categories = ["食物", "交通"]  # 自訂類別欄位與順序,預設依今年花費自動排
+# categories = ["食物", "交通"]  # 自訂類別欄位與順序,預設列今年出現過的類別、依花費排
 # [analysis.merge]
 # "飲品" = "食物"                # 飲品併進食物那欄

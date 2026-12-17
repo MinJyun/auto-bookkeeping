@@ -10,6 +10,7 @@ from autobook import categories
 
 INCOME = "收入"
 OTHER = "其他"
+HEADER_ROW = 9  # 每月表格的標題列(月份、各類別…)
 FIRST_MONTH_ROW = 10  # 1 月在第 10 列
 
 
@@ -20,23 +21,21 @@ def sheet_name(year):
 def columns(cfg, rows):
     """分析頁的類別欄:[(欄名, [要加總的類別…])]。
 
-    [analysis] categories 有設就照它;沒設就用今年已出現的類別(花最多的在前),再補上內建與自訂規則的類別,
-    「未分類」放最後。[analysis.merge] 把類別併進另一欄,例如 飲品 = "食物"。"""
+    [analysis] categories 有設就照它;沒設就列今年出現過的類別(花最多的在前),「未分類」有的話放最後。
+    [analysis.merge] 把類別併進另一欄,例如 飲品 = "食物"。"""
     settings = cfg.get("analysis", {})
     merge = settings.get("merge", {})
     if "categories" in settings:
-        names = list(settings["categories"])
+        names = [n for n in settings["categories"] if n not in (INCOME, OTHER) and n not in merge]
     else:
         totals = {}
         for r in rows:
-            if isinstance(r[1], (int, float)):
-                totals[r[3]] = totals.get(r[3], 0) + r[1]
-        names = sorted((c for c in totals if c), key=lambda c: -totals[c])
-        names += [*categories.ALL, *(cfg.get("categories") or {}).values()]
-    skip = {INCOME, OTHER, categories.UNCLASSIFIED, *merge}
-    names = [n for n in dict.fromkeys(names) if n not in skip]
-    if "categories" not in settings or categories.UNCLASSIFIED in settings["categories"]:
-        names.append(categories.UNCLASSIFIED)
+            if r[3] and isinstance(r[1], (int, float)):
+                c = merge.get(r[3], r[3])
+                totals[c] = totals.get(c, 0) + r[1]
+        names = sorted((c for c in totals if c not in (INCOME, OTHER, categories.UNCLASSIFIED)), key=lambda c: -totals[c])
+        if categories.UNCLASSIFIED in totals:
+            names.append(categories.UNCLASSIFIED)
     return [(n, [n, *(k for k, v in merge.items() if v == n)]) for n in names]
 
 
@@ -141,17 +140,22 @@ def layout(year, cols):
 
 
 def ensure(store, cfg, years, rebuild=False):
-    """years 裡每個有記帳表的年份,沒有分析頁就建一張;rebuild 時刪掉重建。回傳建立的工作表名稱。"""
+    """years 裡每個有記帳表的年份:沒有分析頁就建一張;已經有的,出現新類別才重建(補上欄位);
+    rebuild 時一律刪掉重建。回傳建立或重建的工作表名稱。"""
     if cfg.get("analysis", {}).get("enabled", True) is False and not rebuild:
         return []
     existing = store.sheets()
     made = []
     for year in sorted(years):
         name = sheet_name(year)
-        if year not in existing or (name in existing and not rebuild):
+        if year not in existing:
             continue
+        cols = columns(cfg, store.read(year))
         if name in existing:
+            header = set(store.row(name, HEADER_ROW))
+            if not rebuild and all(n in header for n, _ in cols):
+                continue
             store.remove_sheet(name)
-        store.add_analysis(name, layout(year, columns(cfg, store.read(year))))
+        store.add_analysis(name, layout(year, cols))
         made.append(name)
     return made
