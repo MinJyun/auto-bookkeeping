@@ -131,7 +131,8 @@ def run(cfg, since, dry_run):
     try:
         ctx = sources.Context(imap, since, errors, cfg.get("categories"))
         rows, bill, invoices = [], [], []
-        for name, bank in banks.items():
+        # 存款對帳單最後讀:要用到各卡帳單的繳款金額,分辨哪些轉出是繳卡費
+        for name, bank in sorted(banks.items(), key=lambda kv: kv[0] == "deposits"):
             if name == "einvoice":
                 invoices = in_range(sources.einvoice_rows(ctx, bank), bank)
             elif name == "cathay_card":
