@@ -8,6 +8,8 @@ from autobook.sources import bill_id, unix
 def test_classify():
     assert categories.classify("ANTHROPIC", foreign=True) == "3C"  # 訂閱優先於國外
     assert categories.classify("某間國外餐廳", foreign=True) == "旅遊"
+    assert categories.classify("Netflix.com Los Gatos", foreign=True) == "3C"
+    assert categories.classify("CoupangSeoul", foreign=True) == "消費"  # 國外網購平台照關鍵字分,不算旅遊
     assert categories.classify("美食商店街大全聯") == "消費"  # 先比到全聯
     assert categories.classify("ＫＦＣ肯德基") == "食物"  # 全形也比得到
     assert categories.classify("某商店", bank_category="餐飲") == "食物"  # 國泰自帶類別

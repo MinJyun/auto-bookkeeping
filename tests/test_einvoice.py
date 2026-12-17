@@ -108,6 +108,7 @@ def test_dry_run_matches_pending_rows(tmp_path):
 def test_classify_items():
     from autobook.categories import classify_items
     assert classify_items([("每朝健康綠茶", 39)], "食物") == "飲品"  # 便利商店只買飲料
+    assert classify_items([("茶樹淨化深層卸粧棉", 120)], "食物") == "藥妝"  # 卸妝棉含「茶」字,但不是飲品
     assert classify_items([("茶葉蛋", 20)], "食物") == "食物"
     assert classify_items([("紅包袋", 15)], "食物", custom={"紅包": "禮物"}) == "禮物"
     assert classify_items([("電費", 1503)], "未分類") == "居家"
