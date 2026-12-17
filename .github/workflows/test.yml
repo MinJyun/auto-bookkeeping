@@ -2,7 +2,12 @@ name: test
 
 on:
   push:
+    branches: [main]  # 其他分支靠 pull_request 跑,不重複排 macOS
   pull_request:
+
+concurrency:  # 同一個 PR 又推新的 commit 時,取消還在排隊的舊執行
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -11,6 +16,10 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1  # brew install 前不更新整個 Homebrew,省好幾分鐘
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
