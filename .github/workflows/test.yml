@@ -21,8 +21,8 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: 1  # brew install 前不更新整個 Homebrew,省好幾分鐘
       HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2  # 沒有 v10 這種主版本標籤,寫完整版號
 
       - name: 安裝 poppler(pdftotext)
         shell: bash
