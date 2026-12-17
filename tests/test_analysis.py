@@ -53,6 +53,7 @@ def test_excel_creates_analysis_once(tmp_path):
     store = ExcelStore(path)
     write_rows(store, ROWS, dry_run=False)
     assert store.book["2026"]["H1"].value == "自付"
+    assert store.book["2026"].freeze_panes == "A2"  # 標題列凍結
     assert analysis.ensure(store, {}, {"2026", "2025"}) == ["2026分析"]  # 2025 沒有記帳表,不建
     store.save()
 

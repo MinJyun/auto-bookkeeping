@@ -58,7 +58,9 @@ class ExcelStore:
 
     def append(self, year, rows):
         if year not in self.book.sheetnames:
-            self.book.create_sheet(year).append(SHEET_HEADER)
+            sheet = self.book.create_sheet(year)
+            sheet.append(SHEET_HEADER)
+            sheet.freeze_panes = "A2"  # 凍結標題列
         sheet = self.book[year]
         for row in rows:
             sheet.append(self.cells(row))
@@ -158,7 +160,8 @@ class GoogleSheetStore:
 
     def append(self, year, rows):
         if year not in self.sheets():
-            self.session.post(f"{self.api}:batchUpdate", json={"requests": [{"addSheet": {"properties": {"title": year}}}]}
+            self.session.post(f"{self.api}:batchUpdate", json={"requests": [{"addSheet": {"properties": {
+                "title": year, "gridProperties": {"frozenRowCount": 1}}}}]}  # 凍結標題列
                               ).raise_for_status()
             rows = [SHEET_HEADER] + rows
         self.session.post(f"{self.api}/values/{year}!A:G:append",
