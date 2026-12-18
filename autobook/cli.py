@@ -26,7 +26,6 @@ def main(argv=None):
     p.add_argument("--dry-run", action="store_true", help="只印出會建立的排程,不安裝")
     p.add_argument("--config", help="排程要用的設定檔,預設同 run 的找法")
     p = sub.add_parser("analysis", help="重建分析頁(類別欄位有變、或分析頁被改亂時用)")
-    p.add_argument("years", nargs="*", help="要重建的年份,預設今年")
     p.add_argument("--config", help="設定檔路徑,預設同 run 的找法")
     args = parser.parse_args(argv)
 
@@ -45,13 +44,9 @@ def main(argv=None):
     cfg = config.load(args.config)
     if args.command == "analysis":
         store = open_store(cfg)
-        years = args.years or [str(datetime.date.today().year)]
-        made = analysis.ensure(store, cfg, years, rebuild=True)
+        made = analysis.ensure(store, cfg, rebuild=True)
         store.save()
-        for name in made:
-            print(f"已重建 {name}")
-        for year in sorted(set(years) - {n[:4] for n in made}):
-            print(f"沒有 {year} 的記帳表,略過")
+        print(f"已重建 {made[0]}" if made else "還沒有記帳表,略過")
         return
     since = args.since or datetime.date.today() - datetime.timedelta(days=40)
     errors = run(cfg, since, args.dry_run)

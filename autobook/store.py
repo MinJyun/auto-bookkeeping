@@ -100,6 +100,11 @@ class ExcelStore:
                     else:
                         cell.number_format = NUMBER_FORMATS[kind][1]
         ws.column_dimensions["A"].width = 20
+        from openpyxl.worksheet.datavalidation import DataValidation
+        (r, c), years = lay["choices"]
+        dv = DataValidation(type="list", formula1='"' + ",".join(years) + '"', allow_blank=False)
+        ws.add_data_validation(dv)
+        dv.add(f"{col(c)}{r + 1}")
 
         def ref(c, r0, r1):
             return Reference(ws, min_col=c + 1, min_row=r0 + 1, max_row=r1)
@@ -213,6 +218,10 @@ class GoogleSheetStore:
         }
         requests = [{"repeatCell": {"range": grid_range(*f[:4]), "cell": {"userEnteredFormat": styles[f[4]][0]},
                                     "fields": styles[f[4]][1]}} for f in lay["formats"]]
+        (r, c), years = lay["choices"]
+        requests.append({"setDataValidation": {"range": grid_range(r, r + 1, c, c + 1), "rule": {
+            "condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": y} for y in years]},
+            "showCustomUi": True, "strict": True}}})
         requests.append({"updateDimensionProperties": {"range": {"sheetId": sheet_id, "dimension": "COLUMNS",
                          "startIndex": 0, "endIndex": 1}, "properties": {"pixelSize": 160}, "fields": "pixelSize"}})
         for spec in lay["charts"]:
