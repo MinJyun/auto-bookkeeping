@@ -38,6 +38,18 @@ pdf_password = ""
 # [banks.chb.transfer_keep]
 # "12345678901234" = ["旅遊", "存旅遊基金"]
 
+[banks.ubot_card]         # 聯邦銀行信用卡帳單(密碼是身分證字號)
+pdf_password = ""
+
+[banks.deposits]          # 各銀行存款對帳單:薪資、利息記收入,轉帳給別人、繳費記支出;繳卡費、ATM 提款、自己帳戶互轉不記
+pdf_password = ""         # 各家都是身分證字號(英文大寫)
+banks = ["taishin", "esun", "fubon", "newnew", "mega"]   # 可用:cathay、taishin、esun、fubon、newnew、mega
+# cathay_dir = "~/Documents/國泰對帳單"   # 國泰不寄附件,要從網銀下載 PDF 放這裡(banks 加 "cathay")
+# 某個月所有列出的銀行對帳單都到齊才記那個月(玉山只在有交易的月份寄,不用等)
+# [banks.deposits.rules]  # 摘要、備註或金額含左邊的字 → 類別;"略過" 表示不記。比內建規則優先
+# "轉帳支出" = "略過"
+# "網銀轉帳 999" = "美容"
+
 [banks.einvoice]          # 電子發票(手機條碼歸戶的),透過「發票存摺」App 讀取,和刷卡紀錄同一筆會自動合併
 # 金鑰:發票存摺 App → 個人設定 → 隱私與通知 → 我的金鑰(唯讀,最長 180 天)
 api_key = ""
@@ -47,3 +59,10 @@ api_key = ""
 # 自訂分類:商店名稱或發票品項包含左邊的字就分到右邊的類別,比內建規則優先
 # [categories]
 # "健身" = "運動"
+
+# 分析頁(每年一張「年份分析」,autobook analysis 可重建)
+# [analysis]
+# enabled = false              # 不要自動建分析頁
+# categories = ["食物", "交通"]  # 自訂類別欄位與順序,預設列今年出現過的類別、依花費排
+# [analysis.merge]
+# "飲品" = "食物"                # 飲品併進食物那欄

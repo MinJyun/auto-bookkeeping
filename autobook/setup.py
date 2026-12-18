@@ -8,13 +8,16 @@ import json
 from pathlib import Path
 
 from autobook import config, gmail
+from autobook.sources import DEPOSIT_BANKS
 
 BANK_NAMES = {  # 設定檔名稱 → 問答時顯示的說明(順序即問答順序)
     "taishin_card": "台新信用卡帳單",
     "cathay_card": "國泰世華信用卡(消費通知信 + 帳單)",
     "ctbc_card": "中國信託信用卡帳單",
+    "ubot_card": "聯邦銀行信用卡帳單",
     "ctbc_loan": "中國信託對帳單裡的房貸還款",
     "chb": "彰化銀行綜合對帳單(薪水、利息、繳費)",
+    "deposits": "存款帳戶對帳單(薪水、利息、轉帳、繳費)",
     "einvoice": "電子發票(要有「發票存摺」App)",
 }
 
@@ -72,6 +75,15 @@ def collect(read=input, secret=getpass.getpass):
             if expires:
                 datetime.date.fromisoformat(expires)
                 bank["expires"] = expires
+        elif name == "deposits":
+            codes = "、".join(f"{c}({v[0]})" for c, v in DEPOSIT_BANKS.items())
+            banks = [c.strip() for c in ask_(f"  要讀哪幾家,用逗號分開。可用:{codes}").split(",") if c.strip()]
+            if unknown := [c for c in banks if c not in DEPOSIT_BANKS]:
+                raise ValueError(f"不認得的銀行:{', '.join(unknown)}")
+            bank = {"pdf_password": ask_("  對帳單 PDF 密碼(各家通常是身分證字號,英文大寫)", hidden=True), "banks": banks}
+            if "cathay" in banks:
+                print("  國泰不寄對帳單附件,要自己從 CUBE 網銀下載 PDF 放進資料夾")
+                bank["cathay_dir"] = ask_("  國泰對帳單資料夾", "~/Documents/國泰對帳單")
         else:
             bank = {"pdf_password": ask_(f"  {label} PDF 密碼", hidden=True)}
         start = ask_("  從哪天開始記(YYYY-MM-DD,之前的帳已經記在別處才要填,直接 Enter 跳過)")

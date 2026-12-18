@@ -2,7 +2,7 @@
 
 規則依序比對,依據是使用者過去在記帳城市的記法:
 1. 訂閱服務 → 3C(常是國外刷卡,但不是出國花的)
-2. 國外交易 → 旅遊(出國期間的吃住行都記旅遊)
+2. 國外交易 → 旅遊(出國期間的吃住行都記旅遊);國外網購平台例外,照關鍵字分
 3. 商店名稱關鍵字(使用者自訂的優先)
 4. 國泰通知信自帶的消費類別
 都對不上 → 未分類
@@ -11,7 +11,9 @@ import unicodedata
 
 UNCLASSIFIED = "未分類"
 
-SUBSCRIPTIONS = ["ANTHROPIC", "SPOTIFY", "APPLE.COM"]
+SUBSCRIPTIONS = ["ANTHROPIC", "SPOTIFY", "APPLE.COM", "NETFLIX", "CANVA", "BLUEHOST", "AMAZON WEB SERVICES"]
+
+ONLINE_SHOPS = ["TAOBAO", "SHEIN", "COUPANG", "AMAZON"]  # 國外刷卡但人在台灣網購,不算旅遊
 
 KEYWORDS = [  # 依序比對,先到先得:「美食商店街大全聯」要先比到全聯,「三明治－台中高鐵店」要先比到三明治
     ("全聯", "消費"), ("COUPANG", "消費"), ("PCHOME", "消費"),
@@ -30,6 +32,7 @@ KEYWORDS = [  # 依序比對,先到先得:「美食商店街大全聯」要先�
 ]
 
 ITEM_KEYWORDS = [  # 發票品項用,比對完再比 KEYWORDS。「茶」「烏龍」會誤中食物,食物的例外放前面
+    ("卸妝", "藥妝"), ("卸粧", "藥妝"),  # 「茶樹淨化卸粧棉」要先比到卸粧,不是茶
     ("茶葉蛋", "食物"), ("茶碗蒸", "食物"), ("茶香", "食物"), ("茶咖哩", "食物"), ("烏龍麵", "食物"),
     ("飯", "食物"), ("蛋", "食物"), ("包子", "食物"), ("麵包", "食物"), ("湯", "食物"), ("小吃", "食物"),
     ("水費", "居家"), ("電費", "居家"), ("瓦斯", "居家"),
@@ -54,7 +57,7 @@ def classify(merchant, foreign=False, bank_category="", custom=None):
     name = normalize(merchant)
     if any(s in name for s in SUBSCRIPTIONS):
         return "3C"
-    if foreign:
+    if foreign and not any(s in name for s in ONLINE_SHOPS):
         return "旅遊"
     for keyword, category in [*(custom or {}).items(), *KEYWORDS]:
         if normalize(keyword) in name:
