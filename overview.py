@@ -41,10 +41,15 @@ def filled(row, n):
     return row + [""] * (n - len(row))
 
 
-def get(session, api, rng, errors, what):
+def get(session, api, rng, errors, what, missing=None):
+    """missing:分頁不存在時改呼叫它、回傳它的結果(新年度的分頁要等第一次寫入才建立);沒給就跟其他錯誤一樣記進 errors。"""
     resp = session.get(f"{api}/values/{rng}", params={"valueRenderOption": "UNFORMATTED_VALUE"})
     if not resp.ok:
-        errors.append(f"{what}讀不到({resp.status_code}):{resp.json().get('error', {}).get('message', '')}")
+        message = resp.json().get("error", {}).get("message", "")
+        # 分頁不存在時 API 回 400「Unable to parse range: …」,其他 400 不算
+        if missing and resp.status_code == 400 and message.startswith("Unable to parse range"):
+            return missing()
+        errors.append(f"{what}讀不到({resp.status_code}):{message}")
         return None
     return resp.json().get("values", [])
 
@@ -67,7 +72,8 @@ def bookkeeping(session, year, errors):
                 break  # 類別表到空列為止
             out["categories"].append({"category": r[0], "amount": number(filled(r, 2)[1])})
         out["categories"].sort(key=lambda c: c["amount"], reverse=True)
-    rows = get(session, networth.BOOKKEEPING_API, f"{year}!A2:F", errors, f"記帳表「{year}」分頁")
+    rows = get(session, networth.BOOKKEEPING_API, f"{year}!A2:F", errors, f"記帳表「{year}」分頁",
+               missing=lambda: None)  # 新的一年還沒記帳:沒有近期消費
     if rows is not None:
         rows = [filled(r, 6) for r in rows if r and r[0] != ""]
         rows.sort(key=lambda r: iso(r[0]))
@@ -112,18 +118,25 @@ HOLDING = {"stock": "股名", "shares": "股數", "avg_cost": "平均成本", "p
            "unrealized": "未實現損益", "unrealized_pct": "未實現損益率"}
 
 
-def table(session, tab, errors):
-    """讀淨值表某分頁,回傳 (欄名→索引, 資料列);讀不到回 None 並記進 errors。"""
-    rows = get(session, networth.API, f"'{tab}'!A1:Z", errors, f"淨值表「{tab}」分頁")
+def table(session, tab, errors, missing=None):
+    """讀淨值表某分頁,回傳 (欄名→索引, 資料列);讀不到回 None 並記進 errors。missing 同 get。"""
+    rows = get(session, networth.API, f"'{tab}'!A1:Z", errors, f"淨值表「{tab}」分頁", missing)
     if not rows:
         return None
     return {name: i for i, name in enumerate(rows[0]) if name}, [filled(r, len(rows[0])) for r in rows[1:]]
 
 
+def table_or_last_year(session, tab, year, errors):
+    """當年的分頁還沒建立時改讀前一年的;兩年都沒有才記進 errors。"""
+    last = f"淨值表「{tab} {year}」還沒建立,前一年「{tab} {year - 1}」分頁也"
+    return table(session, f"{tab} {year}", errors,
+                 missing=lambda: get(session, networth.API, f"'{tab} {year - 1}'!A1:Z", errors, last))
+
+
 def stocks_daily(session, year, errors):
     out = []
     for account in ["元富", "玉山"]:
-        t = table(session, f"每日總覽-{account} {year}", errors)
+        t = table_or_last_year(session, f"每日總覽-{account}", year, errors)
         if t is None:
             continue
         col, rows = t
@@ -136,7 +149,7 @@ def stocks_daily(session, year, errors):
 
 
 def holdings_latest(session, year, errors):
-    t = table(session, f"每日持股 {year}", errors)
+    t = table_or_last_year(session, "每日持股", year, errors)
     if t is None:
         return []
     col, rows = t
@@ -151,7 +164,7 @@ def holdings_latest(session, year, errors):
 
 def pnl_daily(session, year, errors):
     """淨值表「總收益 <年>」分頁的每日收益,舊到新;回傳 (每日列表, 加總)。"""
-    t = table(session, f"總收益 {year}", errors)
+    t = table(session, f"總收益 {year}", errors, missing=lambda: None)  # 不拿去年的收益充當今年
     if t is None:
         return [], 0
     col, rows = t

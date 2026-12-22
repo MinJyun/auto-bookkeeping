@@ -107,4 +107,4 @@ def test_overview_pnl_daily():
     assert out == [{"date": "2026-07-11", "pnl": 500}, {"date": "2026-07-13", "pnl": -1200}]  # 舊到新、跳過空白列
     assert ytd == -700 and errors == []
     assert overview.pnl_daily(session, 2025, errors) == ([], 0)
-    assert len(errors) == 1 and "總收益 2025" in errors[0]  # 分頁不存在不中斷
+    assert errors == []  # 分頁還沒建立:回空,不算錯誤
