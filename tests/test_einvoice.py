@@ -115,3 +115,17 @@ def test_classify_items():
     assert classify_items([("某品項", 100), ("烏龍茶", 30)], "未分類") == "飲品"  # 分得出來的優先
     assert classify_items([("日式炒烏龍麵", 200), ("冰紅茶", 40)], "食物") == "食物"
     assert classify_items([("拿鐵", 120), ("折價券", -100)], "食物") == "飲品"
+
+
+def test_every_request_has_timeout(monkeypatch):
+    calls = []
+
+    class Response:
+        status_code, headers, text = 200, {}, '{"result": {}}'
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(einvoice.requests.Session, "post", lambda self, url, **kw: calls.append(kw) or Response())
+    einvoice.Client("k").rpc("tools/call", {})
+    assert len(calls) == 3 and all(c["timeout"] == einvoice.TIMEOUT for c in calls)

@@ -20,7 +20,6 @@
 """
 import calendar
 import datetime
-import email
 import re
 import sys
 from email.header import decode_header, make_header
@@ -65,10 +64,10 @@ def amount(text):
     return round(float(text.replace(",", "")))
 
 
-def statements(imap, sender, since, subject, prefix, password):
+def statements(imap, sender, since, subject, prefix, password, errors):
     """主旨含 subject 的信裡、檔名以 prefix 開頭的 PDF 文字。"""
     texts = []
-    for message in gmail.search(imap, sender, since):
+    for message in gmail.search(imap, sender, since, errors):
         if subject in str(make_header(decode_header(message["Subject"]))):
             texts += pdf_attachments(message, password, prefix)
     return texts
@@ -135,7 +134,7 @@ def collect(year, month, errors):
 
     # 中信主旨的年月是寄出月份:10 月的對帳單 11/06 寄,主旨「電子對帳單 11511」
     t = one("中信", statements(imap, CTBC_SENDER, since, f"電子對帳單 {nxt.year - 1911}{nxt.month:02d}",
-                               "CTBC_Bank_Estatement_", pw))
+                               "CTBC_Bank_Estatement_", pw, errors))
     if t:
         twd, foreign = ctbc_deposits(t)
         values["中信台幣帳戶"], values["中信外幣帳戶"] = twd, foreign
@@ -143,7 +142,7 @@ def collect(year, month, errors):
         if loans:
             values["房貸剩餘"] = sum(loan["balance"] for loan in loans)
 
-    t = one("彰銀", statements(imap, CHB_SENDER, since, f"{year}年{month}月份綜合對帳單", "彰銀綜合對帳單", pw))
+    t = one("彰銀", statements(imap, CHB_SENDER, since, f"{year}年{month}月份綜合對帳單", "彰銀綜合對帳單", pw, errors))
     if t:
         _, ok = chb.parse(t)
         if ok:
@@ -161,7 +160,7 @@ def collect(year, month, errors):
         ("永豐期貨帳戶", "永豐期貨", "service@bhu.sinotrade.com.tw", "期貨月對帳單", f"{year}年{month}月期貨月對帳單",
          r"權益總值\s+(-?[\d,.]+)"),
     ]:
-        t = one(name, statements(imap, sender, since, subject, prefix, pw))
+        t = one(name, statements(imap, sender, since, subject, prefix, pw, errors))
         if t:
             m = re.search(pattern, t)
             if m:
@@ -186,8 +185,8 @@ def collect(year, month, errors):
         ("中信卡", CTBC_SENDER, "信用卡電子帳單 {roc}{m:02d}", "CTBC_card_Estatement_", ctbc_card_all,
          PDF_PASSWORD, "中信"),
     ]:
-        cur = one(name, statements(imap, sender, since, subject.format(y=year, m=month, roc=year - 1911), prefix, card_pw))
-        later = one(name, statements(imap, sender, nxt, subject.format(y=nxt.year, m=nxt.month, roc=nxt.year - 1911), prefix, card_pw))
+        cur = one(name, statements(imap, sender, since, subject.format(y=year, m=month, roc=year - 1911), prefix, card_pw, errors))
+        later = one(name, statements(imap, sender, nxt, subject.format(y=nxt.year, m=nxt.month, roc=nxt.year - 1911), prefix, card_pw, errors))
         if not cur:
             continue
         cur_total, _ = parse(cur)
@@ -266,9 +265,8 @@ def rebates(year, month, errors):
         imap.literal = f'from:{sender} subject:"{subject.format(y=year, m=month)}" after:{year}/{month:02d}/01'.encode()
         _, data = imap.search("UTF-8", "X-GM-RAW")
         texts = []
-        for num in data[0].split():
-            _, fetched = imap.fetch(num, "(RFC822)")
-            texts += pdf_attachments(email.message_from_bytes(fetched[0][1]), pw[-tail:] if tail else pw, prefix)
+        for message in gmail.load(imap, data[0].split(), sender, errors):
+            texts += pdf_attachments(message, pw[-tail:] if tail else pw, prefix)
         if not texts:
             continue
         m = re.search(pattern.format(m=month), texts[-1])

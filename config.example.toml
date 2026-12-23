@@ -7,6 +7,7 @@
 user = "you@gmail.com"
 # Gmail 應用程式密碼(16 碼,Google 帳戶 → 安全性 → 兩步驟驗證 → 應用程式密碼)
 app_password = ""
+# verify_sender = false   # 不檢查寄件者驗證(DMARC、SPF、DKIM)。預設會檢查,略過偽造的銀行信;真的帳單被擋才關
 
 [output]
 # excel:寫進本機 Excel 檔,每年一個工作表

@@ -63,7 +63,7 @@ def bill_id(prefix, t, seen):
 
 def taishin_card(ctx, bank):
     rows = []
-    for message in gmail.search(ctx.imap, TAISHIN_SENDER, ctx.since):
+    for message in gmail.search(ctx.imap, TAISHIN_SENDER, ctx.since, ctx.errors):
         for text in pdf_attachments(message, bank["pdf_password"], "TSB_Creditcard_Estatement_"):
             txns, statement_total = taishin.parse(text)
             payments, _ = taishin.parse(text, keep_payments=True)
@@ -85,14 +85,14 @@ def cathay_notifications(ctx):
              ctx.classify(t["merchant"], is_foreign(t["region"]), t["category"]), "國泰",
              " ".join(x for x in [t["time"], t["region"], t["category"]] if x),  # 保留國泰原本的類別
              f"cathay:{unix(t['date'], t['time'])}:{t['amount']}"]
-            for t in cathay.fetch(ctx.imap, ctx.since)]
+            for t in cathay.fetch(ctx.imap, ctx.since, ctx.errors)]
 
 
 def cathay_bill_rows(ctx, bank):
     """回傳 [(列, 不含手續費的金額, 是否國外)],後兩項給 reconcile_cathay 比對通知信用。
     分期款不記:原消費當初已記全額。"""
     rows = []
-    for message in gmail.search(ctx.imap, cathay.SENDER, ctx.since):
+    for message in gmail.search(ctx.imap, cathay.SENDER, ctx.since, ctx.errors):
         for text in pdf_attachments(message, bank["pdf_password"], "信用卡電子帳單消費明細"):
             txns, total, parsed_total = cathay_bill.parse(text)
             if parsed_total != total:
@@ -115,7 +115,7 @@ UBOT_CARD_SENDER = "estatement@ebillv2.card.ubot.com.tw"
 def ubot_card(ctx, bank):
     """聯邦信用卡帳單。帳單應繳總計記進 card_payments,之後存款帳戶扣同樣金額就知道是繳卡費。"""
     rows = []
-    for message in gmail.search(ctx.imap, UBOT_CARD_SENDER, ctx.since):
+    for message in gmail.search(ctx.imap, UBOT_CARD_SENDER, ctx.since, ctx.errors):
         for text in pdf_attachments(message, bank["pdf_password"], "UBOT_Estatement_"):
             txns, new, total, bill_date = ubot_card_parser.parse(text)
             ctx.card_payments.append((bill_date, total, 45))
@@ -133,7 +133,7 @@ def ubot_card(ctx, bank):
 
 def ctbc_loan(ctx, bank):
     rows = []
-    for message in gmail.search(ctx.imap, CTBC_SENDER, ctx.since):
+    for message in gmail.search(ctx.imap, CTBC_SENDER, ctx.since, ctx.errors):
         for text in pdf_attachments(message, bank["pdf_password"], "CTBC_Bank_Estatement_"):
             loans = ctbc.parse(text)
             if not loans:
@@ -148,7 +148,7 @@ def ctbc_loan(ctx, bank):
 def ctbc_card_rows(ctx, bank):
     """中信卡帳單。商店名稱是 OCR 來的,可能有錯字,所以 ID 用入帳日+卡號雜湊(不用商店名稱),重跑才穩定。"""
     rows = []
-    for message in gmail.search(ctx.imap, CTBC_SENDER, ctx.since):
+    for message in gmail.search(ctx.imap, CTBC_SENDER, ctx.since, ctx.errors):
         for data in attachments(message, "CTBC_card_Estatement_"):
             txns, info = with_temp_pdf(data, lambda path: ctbc_card.read(path, bank["pdf_password"]))
             if sum(t["amount"] for t in txns) != info["new"]:
@@ -167,7 +167,7 @@ def ctbc_card_rows(ctx, bank):
 def chb_rows(ctx, bank):
     keep = {note: tuple(v) for note, v in bank.get("transfer_keep", {}).items()}
     rows = []
-    for message in gmail.search(ctx.imap, CHB_SENDER, ctx.since):
+    for message in gmail.search(ctx.imap, CHB_SENDER, ctx.since, ctx.errors):
         for text in pdf_attachments(message, bank["pdf_password"], "彰銀綜合對帳單"):
             txns, ok = chb.parse(text)
             if not ok:
@@ -231,7 +231,7 @@ def deposit_statements(ctx, bank):
             folder = Path(bank["cathay_dir"]).expanduser()
             texts += [(code, pdf_text(p, bank["pdf_password"])) for p in sorted(folder.glob("*.pdf"))]
             continue
-        for message in gmail.search(ctx.imap, sender, since):
+        for message in gmail.search(ctx.imap, sender, since, ctx.errors):
             texts += [(code, text) for text in pdf_attachments(message, bank["pdf_password"], prefix)]
     return texts
 
@@ -243,7 +243,7 @@ NOTICE_DAYS = 4  # 通知信是轉帳當下寄的,對帳單記帳日可能晚幾
 def transfer_notices(ctx):
     since = ctx.since - datetime.timedelta(days=45)
     notices = []
-    for message in gmail.search(ctx.imap, CATHAY_NOTICE_SENDER, since):
+    for message in gmail.search(ctx.imap, CATHAY_NOTICE_SENDER, since, ctx.errors):
         try:
             text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", gmail.html_body(message))))
         except StopIteration:

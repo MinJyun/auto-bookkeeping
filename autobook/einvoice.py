@@ -12,6 +12,7 @@ import json
 import requests
 
 URL = "https://mdata-mcp.invos.com.tw/invoice/mcp"
+TIMEOUT = (10, 60)  # 秒:(連線, 等回應),服務沒回應時不要讓每日排程卡住
 
 
 def periods(since, today):
@@ -34,11 +35,13 @@ class Client:
                                        "clientInfo": {"name": "autobook", "version": "1"}})
         if init.get("session_id"):
             self.session.headers["Mcp-Session-Id"] = init["session_id"]
-        self.session.post(URL, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self.session.post(URL, json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+                          timeout=TIMEOUT)
 
     def rpc(self, method, params):
         self.next_id += 1
-        resp = self.session.post(URL, json={"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params})
+        resp = self.session.post(URL, json={"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params},
+                                 timeout=TIMEOUT)
         if resp.status_code == 401:
             raise RuntimeError("發票存摺金鑰無效或已過期,請在 App 重新建立後更新設定檔")
         resp.raise_for_status()

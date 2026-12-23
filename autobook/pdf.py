@@ -6,6 +6,8 @@ from pathlib import Path
 
 
 def pdf_text(pdf_path, password):
+    # 已知限制:poppler 只能從命令列參數收密碼(沒有 stdin、環境變數或檔案的選項),
+    # 執行的瞬間同一台電腦的其他程式用 ps 看得到。說明見 README「不洩漏機密」。
     # 明確指定 UTF-8:Windows 預設用系統語系(cp950)解碼,中文會亂掉
     result = subprocess.run(["pdftotext", "-layout", "-enc", "UTF-8", "-upw", password, str(pdf_path), "-"],
                             capture_output=True, encoding="utf-8", errors="replace")

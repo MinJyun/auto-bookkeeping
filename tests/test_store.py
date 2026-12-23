@@ -63,3 +63,26 @@ def test_config_relative_path(tmp_path):
     cfg = config.load(file)
     assert config.path(cfg, "x.xlsx") == tmp_path.resolve() / "x.xlsx"
     assert config.path(cfg, "~/x.xlsx") == Path.home() / "x.xlsx"
+
+
+def test_excel_stores_formula_like_text_as_text(tmp_path):
+    path = tmp_path / "記帳.xlsx"
+    texts = ['=HYPERLINK("http://example.com","x")', "+1", "-折扣", "@SUM(A1)"]
+    rows = [["2026-10-05", -5, t, "食物", "台新", t, f"taishin:{i}"] for i, t in enumerate(texts)]
+    store = ExcelStore(path)
+    write_rows(store, rows, dry_run=False)
+    store.save()
+
+    store = ExcelStore(path)
+    store.save()  # 重開再存一次,標記還在
+    store = ExcelStore(path)
+    assert store.read("2026") == rows  # 讀回來是原文,金額負數仍是數字
+    sheet = store.book["2026"]
+    for i in range(2, 6):
+        assert all(sheet.cell(i, c).data_type == "s" and sheet.cell(i, c).quotePrefix for c in (3, 6))
+    assert sheet["B2"].data_type == "n"
+    assert sheet["A2"].number_format == "yyyy-mm-dd"
+
+    store.update([("2026", 2, rows[0][:2] + ["一般店", "食物", "台新", "=1+1", "taishin:0"])])
+    assert not sheet["C2"].quotePrefix
+    assert sheet["F2"].data_type == "s" and sheet["F2"].quotePrefix

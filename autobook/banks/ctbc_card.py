@@ -54,6 +54,7 @@ def ocr_merchants(pdf_path, password):
     """每一列明細(由上往下、跨頁)的 (這列 OCR 到的日期集合, 商店名稱)。列 = 左邊兩欄有日期的那一橫排。"""
     rows = []
     with tempfile.TemporaryDirectory() as tmp:
+        # 密碼只能走命令列參數,限制同 autobook/pdf.py 的 pdf_text
         subprocess.run(["pdftoppm", "-r", "200", "-png", "-upw", password, str(pdf_path), f"{tmp}/p"],
                        capture_output=True, check=False)
         for png in sorted(Path(tmp).glob("p-*.png"), key=lambda p: int(p.stem.split("-")[1])):

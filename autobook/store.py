@@ -9,6 +9,7 @@ from autobook import config
 
 HEADER = ["日期", "金額", "商店", "類別", "來源", "備註", "ID"]
 SHEET_HEADER = [*HEADER, "自付"]  # 自付:代墊或有補助時手動填自己實際負擔的金額,分析頁會用它
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")  # 試算表會當成公式的開頭
 HEADER_COLOR = "E8EFF9"  # 分析頁標題列底色
 NUMBER_FORMATS = {"int": ("NUMBER", "#,##0"), "pct": ("PERCENT", "0.0%"), "month": ("DATE", "yyyy-mm")}
 
@@ -63,14 +64,14 @@ class ExcelStore:
             sheet.freeze_panes = "A2"  # 凍結標題列
         sheet = self.book[year]
         for row in rows:
-            sheet.append(self.cells(row))
-            sheet.cell(sheet.max_row, 1).number_format = "yyyy-mm-dd"
+            i = sheet.max_row + 1
+            self.write(sheet, i, row)
+            sheet.cell(i, 1).number_format = "yyyy-mm-dd"
 
     def update(self, updates):
         """updates:[(年, 工作表列號, 列)]。"""
         for year, i, row in updates:
-            for col, v in enumerate(self.cells(row), start=1):
-                self.book[year].cell(i, col, v)
+            self.write(self.book[year], i, row)
 
     def remove_sheet(self, name):
         self.book.remove(self.book[name])
@@ -138,6 +139,18 @@ class ExcelStore:
             self.book.save(self.path)
         except PermissionError:
             raise SystemExit(f"寫不進 {self.path},檔案可能正在 Excel 裡開著,關掉後再跑一次")
+
+    @classmethod
+    def write(cls, sheet, i, row):
+        """寫一列。商店、備註等來自信件和發票,= + - @ 開頭的一律存成文字,不讓 Excel 當公式執行。
+        用 Excel 自己的「文字」標記(等同手動在前面打 '),讀回來仍是原文,不影響去重與合併。"""
+        for col, v in enumerate(cls.cells(row), start=1):
+            cell = sheet.cell(i, col, v)
+            risky = isinstance(v, str) and v.startswith(FORMULA_PREFIXES)
+            if risky:
+                cell.data_type = "s"  # openpyxl 看到 = 開頭會自動設成公式
+            if risky or cell.quotePrefix:  # 舊標記在內容換掉後要清掉
+                cell.quotePrefix = risky
 
     @staticmethod
     def cells(row):

@@ -49,9 +49,9 @@ def parse(body):
     return txns
 
 
-def fetch(imap, since):
+def fetch(imap, since, errors):
     txns = []
-    for m in gmail.search(imap, SENDER, since):
+    for m in gmail.search(imap, SENDER, since, errors):
         if SUBJECT in str(make_header(decode_header(m["Subject"]))):
             txns += parse(gmail.html_body(m))
     return txns
@@ -60,11 +60,13 @@ def fetch(imap, since):
 if __name__ == "__main__":
     since = (datetime.date.fromisoformat(sys.argv[1]) if len(sys.argv) > 1
              else datetime.date.today() - datetime.timedelta(days=30))
-    imap = gmail.connect(config.load())
+    imap, errors = gmail.connect(config.load()), []
     try:
-        txns = fetch(imap, since)
+        txns = fetch(imap, since, errors)
     finally:
         imap.logout()
+    for e in errors:
+        print("❌", e)
     for t in txns:
         print("\t".join(str(v) for v in t.values()))
     print(f"\n{len(txns)} 筆,合計 {sum(t['amount'] for t in txns)}")
